@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow">Touchless HCI for the operating room &middot; 92% phase accuracy &middot; {{ P.gated_fcr }}% false clicks</span>
+      <h1>Navigate MRI scans <span>without touching a thing.</span></h1>
+      <p class="lead">
+        KineGuard reads 3D hand motion from a depth camera, recognises each phase of a gesture, and only clicks
+        when it is confident the movement was a deliberate stroke, not just lifting or lowering your hand.
+      </p>
+      <div class="hero-cta">
+        {% if g.user %}
+          <a href="{{ url_for('studio') }}" class="btn btn-primary btn-lg">Open workspace &rarr;</a>
+        {% else %}
+          <form method="POST" action="{{ url_for('login') }}" class="inline-form">
+            <input type="hidden" name="demo_login" value="1" />
+            <button type="submit" class="btn btn-primary btn-lg">Try the live demo &rarr;</button>
+          </form>
+          <a href="{{ url_for('results') }}" class="btn btn-secondary btn-lg">See the results</a>
+        {% endif %}
+      </div>
+      <p class="hero-note">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        Built for sterile environments. No mouse, no keyboard, no contamination.
+      </p>
+    </div>
+
+    <div class="preview" aria-hidden="true">
+      <div class="preview-bar">
+        <span class="dots"><i></i><i></i><i></i></span>
+        <span>Brain MRI &middot; Axial T1</span>
+        <span id="pvSlice">Slice 1 / 128</span>
+      </div>
+      <div class="preview-body">
+        <canvas id="pvCanvas" width="480" height="360"></canvas>
+        <div class="preview-chip"><span class="dot" id="pvDot"></span><span id="pvText">Rest</span></div>
+      </div>
+      <div class="preview-foot" id="pvBars"><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="how">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">The problem</span>
+      <h2>Every gesture has five phases. Only one of them is a command.</h2>
+      <p>
+        A depth camera watches continuously, so ordinary movements such as lifting or lowering a hand are easily
+        mistaken for clicks. This is known as the <em>Midas Touch problem</em>. KineGuard follows Kendon's
+        five-phase gesture model and reacts to each phase differently.
+      </p>
+    </div>
+    <div class="phases">
+      <div class="phase-card">
+        <span class="num">01</span>
+        <h3><span class="dot" style="background:var(--ph-d)"></span>Rest</h3>
+        <p>Hands relaxed, out of the interaction zone.</p>
+        <span class="action" style="color:var(--ph-d)">Ignored</span>
+      </div>
+      <div class="phase-card">
+        <span class="num">02</span>
+        <h3><span class="dot" style="background:var(--ph-p)"></span>Preparation</h3>
+        <p>Lifting the hand into the interaction zone.</p>
+        <span class="action" style="color:var(--ph-p)">Hover feedback</span>
+      </div>
+      <div class="phase-card">
+        <span class="num">03</span>
+        <h3><span class="dot" style="background:var(--ph-s)"></span>Stroke</h3>
+        <p>The intentional swipe that carries the command.</p>
+        <span class="action" style="color:var(--ph-s)">Click &middot; next slice</span>
+      </div>
+      <div class="phase-card">
+        <span class="num">04</span>
+        <h3><span class="dot" style="background:var(--ph-h)"></span>Hold</h3>
+        <p>A steady pause with the hand in mid-air.</p>
+        <span class="action" style="color:var(--ph-h)">Continuous zoom</span>
+      </div>
+      <div class="phase-card">
+        <span class="num">05</span>
+        <h3><span class="dot" style="background:var(--ph-r)"></span>Retraction</h3>
+        <p>Lowering the hand back to rest.</p>
+        <span class="action" style="color:var(--ph-r)">Ignored</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="pipeline">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">How it works</span>
+      <h2>From raw hand motion to a safe interface action.</h2>
+      <p>A single 33&nbsp;ms camera frame cannot tell a hand speeding up from one slowing down, so KineGuard looks at how motion changes over time, then refuses to click when it is unsure.</p>
+    </div>
+    <div class="pipeline five">
+      <div class="step">
+        <span class="tag">Input</span>
+        <h3>Depth camera</h3>
+        <p>A Kinect sensor tracks both hands and wrists at 30 frames per second.</p>
+        <div class="meta">32 motion signals per frame</div>
+      </div>
+      <div class="step">
+        <span class="tag">Stage 1</span>
+        <h3>3D hand speeds</h3>
+        <p>Velocity vectors become rotation-free 3D speeds and two-hand energy, so the result does not depend on where you stand.</p>
+        <div class="meta">32 &rarr; 42 features</div>
+      </div>
+      <div class="step">
+        <span class="tag">Stage 2</span>
+        <h3>Motion memory</h3>
+        <p>Causal windows of 100, 233 and 500&nbsp;ms, matched to human reaction times, plus the change in speed between frames.</p>
+        <div class="meta">42 &rarr; 207 features</div>
+      </div>
+      <div class="step">
+        <span class="tag">Model</span>
+        <h3>4-model ensemble</h3>
+        <p>Extra-Trees, gradient boosting, random forest and a two-layer neural network vote on the phase of each frame.</p>
+        <div class="meta">{{ P.latency_ms }} ms per frame</div>
+      </div>
+      <div class="step gate">
+        <span class="tag">Stage 3</span>
+        <h3>Safety gate</h3>
+        <p>A click runs only when the model is at least &tau; = {{ P.tau }} sure it is a Stroke. Otherwise the UI shows safe hover feedback.</p>
+        <div class="meta">P(Stroke) &ge; &tau; &rarr; click</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="results">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Results</span>
+      <h2>Accidental clicks drop from 16.17% to {{ P.gated_fcr }}%.</h2>
+      <p>Measured on 1,975 held-out test frames from the UCI Gesture Phase Segmentation dataset (9,873 frames at 30 Hz), against the published neural-network baseline.</p>
+    </div>
+    <div class="stat-grid">
+      <div class="card stat"><div class="label">Phase accuracy</div><div class="value">{{ "%.2f"|format(P.final_acc) }}%</div><div class="delta">from {{ "%.2f"|format(P.baseline_acc) }}% &middot; +{{ "%.2f"|format(P.final_acc - P.baseline_acc) }} pts</div></div>
+      <div class="card stat"><div class="label">Macro-F<sub>1</sub></div><div class="value">{{ "%.2f"|format(P.final_f1) }}%</div><div class="delta">from {{ "%.2f"|format(P.baseline_f1) }}%</div></div>
+      <div class="card stat"><div class="label">ROC-AUC</div><div class="value">{{ "%.2f"|format(P.final_auc) }}%</div><div class="delta">from {{ "%.2f"|format(P.baseline_auc) }}%</div></div>
+      <div class="card stat good"><div class="label">False clicks (with gate)</div><div class="value">{{ P.gated_fcr }}%</div><div class="delta">from {{ P.baseline_fcr }}% &middot; {{ P.final_fcr }}% without gate</div></div>
+    </div>
+    <div class="results">
+      <div class="card">
+        <div class="card-head"><h3 class="card-title">Gesture phase accuracy</h3><span class="subtle">Higher is better</span></div>
+        <div class="bars">
+          <div class="bar-row"><div class="top"><span>Published baseline (single-layer neural network)</span><strong>{{ "%.2f"|format(P.baseline_acc) }}%</strong></div><div class="bar-track"><div class="bar-fill" style="width:{{ P.baseline_acc }}%"></div></div></div>
+          <div class="bar-row"><div class="top"><span>Stage 1 &middot; 3D hand speeds</span><strong>{{ "%.2f"|format(P.stage1_acc) }}%</strong></div><div class="bar-track"><div class="bar-fill" style="width:{{ P.stage1_acc }}%"></div></div></div>
+          <div class="bar-row best"><div class="top"><span>KineGuard final &middot; 100/233/500 ms windows + ensemble</span><strong>{{ "%.2f"|format(P.final_acc) }}%</strong></div><div class="bar-track"><div class="bar-fill" style="width:{{ P.final_acc }}%"></div></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3 class="card-title">False click rate</h3><span class="subtle">Lower is better</span></div>
+        <div class="bars">
+          <div class="bar-row"><div class="top"><span>Published baseline (single-layer neural network)</span><strong>{{ P.baseline_fcr }}%</strong></div><div class="bar-track"><div class="bar-fill" style="width:{{ P.baseline_fcr * 5 }}%"></div></div></div>
+          <div class="bar-row"><div class="top"><span>Stage 1 &middot; 3D hand speeds</span><strong>{{ "%.2f"|format(P.stage1_fcr) }}%</strong></div><div class="bar-track"><div class="bar-fill" style="width:{{ P.stage1_fcr * 5 }}%"></div></div></div>
+          <div class="bar-row"><div class="top"><span>KineGuard final, no gate</span><strong>{{ P.final_fcr }}%</strong></div><div class="bar-track"><div class="bar-fill" style="width:{{ P.final_fcr * 5 }}%"></div></div></div>
+          <div class="bar-row best"><div class="top"><span>KineGuard final + safety gate (&tau; = {{ P.tau }})</span><strong>{{ "%.2f"|format(P.gated_fcr) }}%</strong></div><div class="bar-track"><div class="bar-fill" style="width:{{ P.gated_fcr * 5 }}%"></div></div></div>
+        </div>
+      </div>
+    </div>
+    <p class="source">False click rate = share of non-stroke frames (Rest, Preparation, Hold, Retraction) that trigger a click. Right-hand bars are scaled to a 20% maximum.
+      <a href="{{ url_for('results') }}">See all results, confusion matrices and the &tau; trade-off &rarr;</a></p>
+    <div class="card sources">
+      <div class="src">
+        <span class="src-label">Dataset</span>
+        <div><strong>UCI Gesture Phase Segmentation</strong>: Madeo, Wagner &amp; Peres, 9,873 Kinect frames at 30 Hz.
+          <div class="src-links"><a href="https://archive.ics.uci.edu/dataset/302/gesture+phase+segmentation" target="_blank" rel="noopener">UCI Machine Learning Repository &rarr;</a> <a href="https://doi.org/10.24432/C5Z32C" target="_blank" rel="noopener">DOI 10.24432/C5Z32C &rarr;</a> <a href="https://www.openml.org/d/4538" target="_blank" rel="noopener">OpenML ID 4538 &rarr;</a></div></div>
+      </div>
+      <div class="src">
+        <span class="src-label">Baseline</span>
+        <div><strong>Published single-layer MLP baseline</strong>: Madeo, Lima &amp; Peres, the dataset authors' own models.
+          <div class="src-links"><a href="https://doi.org/10.1145/2480362.2480373" target="_blank" rel="noopener">ACM SAC 2013 paper &rarr;</a> <a href="https://doi.org/10.1016/j.eswa.2016.02.021" target="_blank" rel="noopener">Expert Systems with Applications 2016 &rarr;</a></div></div>
+      </div>
+      <div class="src">
+        <span class="src-label">MRI scan</span>
+        <div><strong>Colin 27 whole-head T1 scan</strong>: &copy; McConnell Brain Imaging Centre, MNI, McGill University; Holmes et al., 1998. File from FieldTrip on GitHub.
+          <div class="src-links"><a href="https://nist.mni.mcgill.ca/colin-27-average-brain/" target="_blank" rel="noopener">MNI Colin 27 page &rarr;</a> <a href="https://doi.org/10.1097/00004728-199803000-00032" target="_blank" rel="noopener">Holmes et al. 1998 &rarr;</a> <a href="https://github.com/fieldtrip/fieldtrip/blob/master/template/anatomy/single_subj_T1_1mm.nii" target="_blank" rel="noopener">FieldTrip GitHub file &rarr;</a></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="hci">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">HCI principles</span>
+      <h2>Three ideas from HCI research shape every decision.</h2>
+    </div>
+    <div class="principles">
+      <div class="card principle">
+        <span class="p-num">1</span>
+        <h3>Kendon's five-phase gesture model</h3>
+        <p>Gestures are sequences, not poses. Separating pre-attentive hover (Preparation) from execution (Stroke) and continuous control (Hold) gives each phase its own interface response.</p>
+        <span class="cite">Kendon, 2004</span>
+      </div>
+      <div class="card principle">
+        <span class="p-num">2</span>
+        <h3>Human perceptual-motor timescales</h3>
+        <p>The 100, 233 and 500 ms windows follow the Model Human Processor: bursts at stroke onset, visual-motor reaction time (&asymp;0.23 s), and enough history to tell Hold from Rest.</p>
+        <span class="cite">Card, Moran &amp; Newell, 1983</span>
+      </div>
+      <div class="card principle">
+        <span class="p-num">3</span>
+        <h3>Error prevention over error recovery</h3>
+        <p>In an operating room an accidental click is costly. The confidence gate blocks uncertain strokes and gives visible hover feedback instead, so the user always knows the system's state.</p>
+        <span class="cite">Jacob, 1990 &middot; Baudel &amp; Beaudouin-Lafon, 1993</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="paper">
+  <div class="wrap paper-grid">
+    <div>
+      <span class="eyebrow">Term paper</span>
+      <h2 class="paper-title">KineGuard: Preventing Accidental Clicks (&ldquo;Midas Touch&rdquo;) in Touchless 3D Gesture Interfaces</h2>
+      <p class="muted" style="margin:.25rem 0 1.25rem;">Nitai Dasa Agrawal &middot; Roll No. 24MCCE02 &middot; Human-Computer Interaction</p>
+      <p class="abstract">
+        Touchless gesture interfaces let surgeons browse MRI and CT scans without touching contaminated mice or keyboards,
+        but without a physical button they suffer from the Midas Touch problem: single-frame classifiers mistake lifting or
+        lowering a hand for a command. KineGuard combines Kendon's five-phase gesture model, perceptual-motor sliding windows
+        and an error-preventing confidence gate. It raises five-phase accuracy from 56.10% to 92.00%, Macro-F<sub>1</sub> from
+        49.78% to 91.00%, reaches 99.18% ROC-AUC, and cuts accidental clicks from 16.17% to 3.03% ({{ P.gated_fcr }}% with the gate)
+        at {{ P.latency_ms }} ms per frame.
+      </p>
+      <div class="hero-cta" style="margin-top:1.5rem;">
+        <a href="{{ url_for('paper') }}" target="_blank" rel="noopener" class="btn btn-primary">Read the paper (PDF)</a>
+        <a href="{{ url_for('results') }}" class="btn btn-secondary">Explore the results</a>
+      </div>
+    </div>
+    <div class="card contrib">
+      <h3 class="card-title" style="margin-bottom:.9rem;">Contributions</h3>
+      <ol>
+        <li><strong>Rotation-free kinematic features</strong>: 3D hand speeds, two-hand energy and dominance ratios (32 &rarr; 42).</li>
+        <li><strong>Causal sliding-window memory</strong>: 100 / 233 / 500 ms windows and speed change, with no future frames (42 &rarr; 207).</li>
+        <li><strong>Hybrid ensemble and safety gate</strong>: 4-model soft voting with a confidence gate at &tau; = 0.55.</li>
+        <li><strong>Full-stack web platform</strong>: accounts, MRI viewer, hand-movement view, CSV inference, live &tau; and what-if controls, results dashboard.</li>
+        <li><strong>Evaluation</strong>: ablation against the published MLP baseline and five other models.</li>
+      </ol>
+      <details class="refs">
+        <summary>Key references</summary>
+        <ul>
+          <li>R. J. K. Jacob, &ldquo;What you look at is what you get,&rdquo; ACM CHI, 1990.</li>
+          <li>T. Baudel, M. Beaudouin-Lafon, &ldquo;Charade: Remote control of objects using free-hand gestures,&rdquo; CACM, 1993.</li>
+          <li>A. Kendon, <em>Gesture: Visible Action as Utterance</em>, Cambridge University Press, 2004.</li>
+          <li>S. K. Card, T. P. Moran, A. Newell, <em>The Psychology of Human-Computer Interaction</em>, 1983.</li>
+          <li>R. C. B. Madeo, C. A. M. Lima, S. M. Peres, &ldquo;Gesture unit segmentation using support vector machines,&rdquo; ACM SAC, 2013. <a href="https://doi.org/10.1145/2480362.2480373" target="_blank" rel="noopener">doi:10.1145/2480362.2480373</a></li>
+          <li>R. C. B. Madeo, S. M. Peres, C. A. M. Lima, &ldquo;Gesture phase segmentation using support vector machines,&rdquo; Expert Systems with Applications, vol. 56, 2016. <a href="https://doi.org/10.1016/j.eswa.2016.02.021" target="_blank" rel="noopener">doi:10.1016/j.eswa.2016.02.021</a></li>
+          <li>R. Madeo, P. Wagner, S. Peres, &ldquo;Gesture Phase Segmentation&rdquo; [Dataset], UCI Machine Learning Repository, 2013. <a href="https://doi.org/10.24432/C5Z32C" target="_blank" rel="noopener">doi:10.24432/C5Z32C</a></li>
+          <li>K. O'Hara et al., &ldquo;Touchless interaction in surgery,&rdquo; CACM, 2014.</li>
+          <li>L. Gallo et al., &ldquo;Controller-free exploration of medical image data: Experiencing the Kinect,&rdquo; IEEE CBMS, 2011.</li>
+        </ul>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="section" style="padding-top:0;">
+  <div class="wrap">
+    <div class="cta-band">
+      <div>
+        <h2>See it on a recorded session.</h2>
+        <p>Play back real Kinect gesture data, move the safety gate, and watch every frame get classified.</p>
+      </div>
+      {% if g.user %}
+        <a href="{{ url_for('studio') }}" class="btn btn-lg">Open workspace &rarr;</a>
+      {% else %}
+        <form method="POST" action="{{ url_for('login') }}" class="inline-form">
+          <input type="hidden" name="demo_login" value="1" />
+          <button type="submit" class="btn btn-lg">Try the live demo &rarr;</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<script>
+(() => {
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const seq = [
+    ["Rest", css("--ph-d"), 0, 1], ["Preparation · hover", css("--ph-p"), 1, 1],
+    ["Stroke · scroll slices", css("--ph-s"), 2, 1], ["Hold · zoom", css("--ph-h"), 3, 1.6],
+    ["Retraction", css("--ph-r"), 4, 1]
+  ];
+  const bars = document.querySelectorAll("#pvBars span"), cv = document.getElementById("pvCanvas"), ctx = cv.getContext("2d");
+  const URL = "{{ url_for('static', filename='img/mri/') }}";
+  const scan = new Image(); scan.src = URL + "axial.jpg";
+  let meta = null; fetch(URL + "atlas.json").then(r => r.json()).then(m => meta = m);
+  // like an MRI video: sweep up and down through the head; Stroke speeds it up, Hold pauses and zooms
+  let i = 0, pos = 10, dir = 1, speed = 18, zoom = 1, zShown = 1, last = performance.now();
+  function draw(t) {
+    const dt = Math.min(0.05, (t - last) / 1000); last = t;
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 480, 360);
+    if (meta && scan.complete && scan.naturalWidth) {
+      const N = meta.slices, C = meta.cols, T = meta.tile;
+      pos += dir * speed * dt;
+      if (pos >= N - 1) { pos = N - 1; dir = -1; } if (pos <= 0) { pos = 0; dir = 1; }
+      zShown += (zoom - zShown) * (1 - Math.exp(-dt * 3));
+      const w = T / zShown, a = Math.floor(pos), fr = pos - a;
+      const blit = n => ctx.drawImage(scan, (n % C) * T + (T - w) / 2, Math.floor(n / C) * T + (T - w) / 2, w, w, 60, 0, 360, 360);
+      ctx.globalAlpha = 1; blit(a); if (fr > 0.02 && a + 1 < N) { ctx.globalAlpha = fr; blit(a + 1); ctx.globalAlpha = 1; }
+      document.getElementById("pvSlice").textContent = `Slice ${a + 1} / ${N}`;
+      ctx.fillStyle = "rgba(229,231,235,0.85)"; ctx.font = "500 11px Inter, sans-serif"; ctx.textAlign = "right";
+      ctx.fillText("T1 · 1 mm", 470, 350); ctx.textAlign = "left";
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+  function tick() {
+    const [label, color, idx, z] = seq[i];
+    speed = idx === 2 ? 40 : idx === 3 ? 0 : 18;   // Stroke: fast scroll, Hold: pause + zoom
+    zoom = z;
+    document.getElementById("pvText").textContent = label;
+    document.getElementById("pvDot").style.background = color;
+    bars.forEach((b, j) => b.style.background = j === idx ? color : "");
+    i = (i + 1) % seq.length;
+  }
+  tick(); setInterval(tick, 1800);
+})();
+</script>
+{% endblock %}

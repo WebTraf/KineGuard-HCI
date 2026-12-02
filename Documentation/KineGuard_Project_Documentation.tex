@@ -1,0 +1,356 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------- GitHub repository link
+\newcommand{\repourl}{https://github.com/WebTraf/KineGuard-HCI}
+
+\definecolor{navy}{RGB}{20,45,90}
+\definecolor{codebg}{RGB}{245,246,248}
+\hypersetup{colorlinks=true,linkcolor=navy,urlcolor=blue!60!black,
+  pdftitle={KineGuard - Project Documentation},pdfauthor={Nitai Dasa Agrawal (24MCCE02)}}
+\titleformat{\section}{\Large\bfseries\color{navy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{navy}}{\thesubsection}{0.6em}{}
+\lstset{basicstyle=\ttfamily\small,backgroundcolor=\color{codebg},frame=single,rulecolor=\color{gray!40},
+  columns=fullflexible,breaklines=true,xleftmargin=4pt,xrightmargin=4pt,aboveskip=6pt,belowskip=6pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small KineGuard: Project Documentation}\rhead{\small Nitai Dasa Agrawal (24MCCE02)}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{2.5cm}
+{\small\bfseries\color{navy} HUMAN-COMPUTER INTERACTION $\cdot$ FINAL TERM PROJECT}\\[1.2cm]
+{\LARGE\bfseries KineGuard: Preventing Accidental Clicks (``Midas Touch'')\\[0.2cm] in Touchless 3D Gesture Interfaces\par}
+\vspace{0.8cm}
+{\Large Project Documentation}\\[0.3cm]
+{\large Code, website, data, results and how to run everything}\\[2cm]
+\begin{tabular}{rl}
+\textbf{Author} & Nitai Dasa Agrawal \\
+\textbf{Roll No.} & 24MCCE02 \\
+\textbf{Course} & Human-Computer Interaction (Term Project) \\
+\textbf{Source code} & \url{\repourl} \\
+\end{tabular}
+\vfill
+\begin{tabular}{cccc}
+\textbf{92.00\%} & \textbf{91.00\%} & \textbf{0.94\%} & \textbf{0.079 ms} \\
+\small accuracy & \small Macro-F1 & \small false clicks & \small per frame \\
+\small (baseline 56.10\%) & \small (baseline 49.78\%) & \small (baseline 16.17\%) & \small on a laptop CPU
+\end{tabular}
+\vspace{1.5cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Overview}
+%=====================================================================
+\subsection{The problem}
+Touchless interfaces let people control a computer with mid-air hand movements tracked by a depth camera
+(Microsoft Kinect). They matter where touching is not possible: a surgeon scrolling through MRI slices
+in a sterile operating room, or a motor-impaired user controlling an assistive interface. The main
+usability failure of such systems is the \emph{Midas Touch problem} (Jacob, 1990): because the camera is
+always watching and there is no physical button, ordinary hand movements (raising the hand, pausing,
+lowering it) are mistaken for commands and trigger accidental clicks.
+
+\subsection{The approach}
+Following Kendon's (2004) model, every natural gesture passes through five phases:
+\textbf{Rest (D)}, \textbf{Preparation (P)}, \textbf{Stroke (S)}, \textbf{Hold (H)} and \textbf{Retraction (R)}.
+Only the Stroke is the intended command. KineGuard recognises the phase of every camera frame
+(30 frames per second) and lets only a confident Stroke act as a click:
+
+\begin{enumerate}
+  \item \textbf{32 raw Kinect signals} per frame (hand and wrist velocity, acceleration and speed).
+  \item \textbf{42 rotation-free spatial features}: 3D speeds, bimanual kinetic energy, hand-dominance and wrist/hand coupling ratios.
+  \item \textbf{207 multi-scale temporal features}: causal sliding windows of 100, 233 and 500\,ms (3, 7 and 15 frames) that match human motor timescales, plus speed differentials. Only past and present frames are used, so it works live.
+  \item \textbf{4-model soft-voting ensemble}: Extra-Trees (300 trees, weight 3), Histogram Gradient Boosting (150 iterations, weight 3), Random Forest (250 trees, weight 2) and a 2-layer MLP (128 and 64 units, weight 1), on robust-scaled features.
+  \item \textbf{Safety gate}: a Stroke only clicks when its probability is at least $\tau$ (default 0.55); otherwise the interface shows harmless hover feedback.
+\end{enumerate}
+
+\subsection{Headline results}
+On the 1,975 held-out frames of the UCI Gesture Phase Segmentation dataset (9,873 frames, 80/20 stratified split, seed 42),
+compared with the published single-layer MLP baseline of Madeo, Lima \& Peres (2013):
+
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Metric & Published MLP & KineGuard & Change \\
+\midrule
+Accuracy & 56.10\% & 92.00\% & +35.90 \\
+Macro-F1 & 49.78\% & 91.00\% & +41.22 \\
+ROC-AUC (macro) & 81.17\% & 99.18\% & +18.01 \\
+False clicks (no gate) & 16.17\% & 3.03\% & $-$13.14 \\
+False clicks (gate $\tau=0.55$) & n/a & 0.94\% & \\
+Time per frame (CPU) & n/a & 0.079\,ms & \\
+\bottomrule
+\end{tabular}
+\end{center}
+A \emph{false click} is the share of non-Stroke frames (D, P, H, R) that the model would turn into a click.
+
+\newpage
+%=====================================================================
+\section{Submission contents}
+%=====================================================================
+\begin{longtable}{>{\raggedright\arraybackslash}p{5.0cm}>{\raggedright\arraybackslash}p{10.6cm}}
+\toprule
+\textbf{Item} & \textbf{Contents} \\
+\midrule
+\endhead
+\code{Term\_Paper/} & Final term paper (PDF); \code{Overleaf\_Source/} and \code{Term\_Paper\_Overleaf\_Source.zip} hold the LaTeX source with its figures, ready to upload to Overleaf (\emph{New Project $\rightarrow$ Upload Project}). \\
+\code{Presentation/} & Final presentation (15 slides) as PowerPoint (\code{.pptx}) and PDF. \\
+\code{Documentation/} & This document (PDF and LaTeX source). \\
+\code{Execution\_Video/} & \code{FinalCodeRunningDemo.mp4}: the final model running on the 1,975 held-out frames (default gate and $\tau=0.7$). \\
+\code{Code\_and\_Website/} & All code, the trained model, data, results, figures and the website (Section~\ref{sec:layout}). \\
+GitHub repository & Everything in this submission (public): \url{\repourl} \\
+\bottomrule
+\end{longtable}
+
+%=====================================================================
+\section{Installation}
+%=====================================================================
+\subsection{Requirements}
+\begin{itemize}
+  \item Python 3.10 or newer (developed and tested with Python 3.12 on Ubuntu Linux; Windows and macOS also work).
+  \item About 200\,MB of disk space. No GPU is needed.
+  \item The library versions in \code{requirements.txt}. \textbf{scikit-learn must be 1.4.1.post1}, the version the saved model was trained with, otherwise \code{models/kinefusion\_bundle.joblib} may not load.
+\end{itemize}
+
+\subsection{Setup}
+Get the code from GitHub (or use the \code{Code\_and\_Website/} folder of the submission):
+\begin{lstlisting}[escapechar=!]
+git clone !\repourl!.git
+cd KineGuard-HCI/Code_and_Website
+\end{lstlisting}
+Then install the dependencies (a virtual environment is recommended):
+\begin{lstlisting}
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+\end{lstlisting}
+
+%=====================================================================
+\section{Quick start}
+%=====================================================================
+\subsection{Reproduce the paper's results (about 5 seconds)}
+\begin{lstlisting}
+python3 src/run_final_model.py              # safety gate tau = 0.55 (default)
+python3 src/run_final_model.py --tau 0.7    # try another threshold
+\end{lstlisting}
+The script loads the saved model and the published baseline, rebuilds the same 80/20 split and checks that it
+matches the split stored with the model, computes the 207 features, and evaluates both models batch by batch
+with a running score. It prints accuracy, Macro-F1, ROC-AUC, false-click rates with and without the gate,
+per-phase F1, the confusion matrix and the time per frame. It writes nothing to disk. This is what the
+execution video shows.
+
+\subsection{Run the website}
+\begin{lstlisting}
+./run_final_website.sh          # Linux/macOS; opens http://127.0.0.1:5050
+python3 website/server.py       # any OS; then open http://127.0.0.1:5050
+\end{lstlisting}
+Click \textbf{Continue with demo account} on the login page, or register a new account.
+
+%=====================================================================
+\section{Project structure}\label{sec:layout}
+%=====================================================================
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{6.0cm}>{\raggedright\arraybackslash}p{9.6cm}}
+\toprule
+\textbf{Path (in \code{Code\_and\_Website/})} & \textbf{Purpose} \\
+\midrule
+\endhead
+\code{src/feature\_engineering.py} & 32 $\rightarrow$ 42 $\rightarrow$ 207 feature pipeline and the safety-gate UI router. Used by training, evaluation and the website. \\
+\code{src/train\_and\_evaluate.py} & Trains all six models, runs the ablation, safety-gate and contiguous-episode evaluations, saves the model bundle and \code{results/benchmark\_metrics.json}. \\
+\code{src/run\_final\_model.py} & Read-only evaluation of the saved final model (Section 4.1). \\
+\code{src/generate\_figures.py} & Draws the eight paper figures (PDF and 300-DPI PNG) into \code{figures/}. \\
+\code{src/build\_mri\_atlas.py} & Slices the Colin 27 MRI into 128-slice axial, coronal and sagittal atlases for the website's MRI viewer. \\
+\code{website/server.py} & Flask web application (pages, login, inference API). \\
+\code{website/templates/}, \code{website/static/} & HTML pages, stylesheet, logo, MRI atlas images. \\
+\code{website/Dockerfile}, \code{Procfile} & Container and Procfile-based hosting (gunicorn). \\
+\code{models/kinefusion\_bundle.joblib} & Trained final ensemble, scaler, feature names, published MLP baseline and the stored train/test split. \\
+\code{data/gesture\_phase\_uci\_4538.csv} & UCI Gesture Phase Segmentation dataset (9,873 frames, 32 features + phase label). \\
+\code{data/demo\_*.csv} & Demo sessions: surgical MRI navigation and Midas Touch stress test (250 frames each). \\
+\code{data/mri/} & Colin 27 whole-head T1 MRI and its copyright notice. \\
+\code{results/benchmark\_metrics.json} & Every number reported in the paper. \\
+\code{figures/} & The eight paper figures. \\
+\code{paper/} & Term paper (PDF and LaTeX) served by the website. \\
+\code{sample\_sessions/} & Three CSV files to upload in the workspace (two labelled, one unlabelled). \\
+\code{class\_demo/} & Class demo session (449 frames, 15\,s). \\
+\code{deploy/} & Scripts to publish the website on Vercel (\code{DEPLOY.md}). \\
+\code{requirements.txt} & Python dependencies. \\
+\bottomrule
+\end{longtable}
+}
+
+%=====================================================================
+\section{System architecture}
+%=====================================================================
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_architecture_pipeline.pdf}
+\caption{KineGuard pipeline: Kinect telemetry $\rightarrow$ spatial features $\rightarrow$ multi-scale temporal features $\rightarrow$ ensemble $\rightarrow$ safety gate $\rightarrow$ interface action.}
+\end{figure}
+
+\subsection{Data}
+The UCI Gesture Phase Segmentation dataset (Madeo, Wagner \& Peres; OpenML 4538) contains 9,873 frames
+recorded at 30\,Hz. Each frame has 32 processed Kinect features and a phase label:
+\begin{itemize}
+  \item \code{X1-X12}: 3D velocity of the left hand, right hand, left wrist and right wrist;
+  \item \code{X13-X24}: 3D acceleration of the same four points;
+  \item \code{X25-X28}: scalar speed (magnitude of velocity) of the four points;
+  \item \code{X29-X32}: scalar acceleration of the four points;
+  \item \code{Phase}: \code{D} (Rest, 2,741 frames), \code{P} (Preparation, 2,097), \code{S} (Stroke, 2,950), \code{H} (Hold, 998), \code{R} (Retraction, 1,087).
+\end{itemize}
+The data is split 80/20, stratified by phase, with random seed 42 (7,898 training and 1,975 test frames), the same protocol as Madeo et al.
+
+\subsection{Feature engineering (\code{src/feature\_engineering.py})}
+\begin{description}
+  \item[\code{extract\_spatial\_kinematic\_features}] 32 $\rightarrow$ 42 features. Adds rotation-free 3D speeds of each hand and wrist, bimanual kinetic energy, hand-dominance (left/right) ratios and wrist-to-hand coupling ratios. Speeds do not change when the user turns, which raw $x,y,z$ velocities do.
+  \item[\code{extract\_multiscale\_temporal\_kinematic\_features}] 42 $\rightarrow$ 207 features. For 15 core motion channels it computes rolling mean, standard deviation and peak-to-peak range over three causal windows (3, 7 and 15 frames = 100, 233 and 500\,ms), plus speed differentials ($\Delta v$) that separate an accelerating Stroke from a slowing Retraction. Windows look only backwards, so the features can be computed live.
+  \item[\code{MidasTouchHCIAgentRouter}] Turns the five phase probabilities into an interface action: a Stroke with probability $\geq \tau$ executes the command; Preparation shows a hover highlight; Hold locks zoom; Rest and Retraction are ignored.
+\end{description}
+
+\subsection{Models (\code{src/train\_and\_evaluate.py})}
+Six models are trained and evaluated on identical splits: multinomial logistic regression, a depth-8 random forest,
+the published MLP baseline (Madeo et al., 2013), histogram gradient boosting on raw features, the Stage-1 spatial
+ensemble (42 features) and the final KineGuard ensemble (207 features). The script also runs a five-stage ablation,
+measures calibration (Brier score, ECE), sweeps the safety-gate threshold $\tau$, ranks feature groups by importance,
+and runs a stricter \emph{contiguous-episode} test that holds out whole blocks of consecutive frames.
+
+%=====================================================================
+\section{Results}
+%=====================================================================
+\begin{center}
+\small
+\begin{tabular}{lcrrrr}
+\toprule
+Model & Features & Accuracy & Macro-F1 & ROC-AUC & Brier \\
+\midrule
+Logistic regression & 32 raw & 46.89 & 33.30 & 76.16 & 0.654 \\
+Shallow random forest (depth 8) & 32 raw & 56.86 & 45.61 & 83.60 & 0.569 \\
+Published MLP baseline (2013) & 32 raw & 56.10 & 49.78 & 81.17 & 0.582 \\
+Histogram gradient boosting & 32 raw & 67.85 & 63.89 & 89.61 & 0.441 \\
+Stage 1: spatial ensemble & 42 & 70.23 & 65.83 & 91.26 & 0.435 \\
+\textbf{KineGuard final} & \textbf{207} & \textbf{92.00} & \textbf{91.00} & \textbf{99.18} & \textbf{0.185} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{Per-phase F1 (baseline $\rightarrow$ KineGuard):} Rest 69.68 $\rightarrow$ 94.57, Preparation 46.46 $\rightarrow$ 88.84, Stroke 57.82 $\rightarrow$ 93.96, Hold 31.51 $\rightarrow$ 90.03, Retraction 43.43 $\rightarrow$ 87.59.
+  \item \textbf{Safety gate:} at $\tau = 0.55$ false clicks fall from 3.03\% to 0.94\%, while 87.8\% of real strokes still click and 97.55\% of clicks are real strokes.
+  \item \textbf{Feature importance:} the 500, 233 and 100\,ms windows together carry 73.3\% of the importance, which confirms that motion history is what the model relies on.
+  \item \textbf{Contiguous-episode test:} when whole 100-frame blocks are held out, KineGuard reaches 60.47\% accuracy (ROC-AUC 84.25\%) against 50.58\% for the baseline. Neighbouring frames of one gesture can fall on both sides of a random frame split, so this harder test is reported for honesty (paper, Section~6.2).
+\end{itemize}
+All numbers are stored in \code{results/benchmark\_metrics.json}, and the main ones are recomputed live by \code{src/run\_final\_model.py}.
+
+%=====================================================================
+\section{Website user guide}
+%=====================================================================
+The website (\code{website/server.py}, Flask) runs the final model next to the published baseline.
+\begin{description}
+  \item[Landing page (\code{/})] The five-phase gesture model, the pipeline, headline results, the HCI principles applied, the paper abstract and a link to the PDF.
+  \item[Results page (\code{/results})] Public. Model comparison, an interactive $\tau$ trade-off, confusion matrices, per-phase F1, feature-group importance, the contiguous-episode test and all paper figures.
+  \item[Workspace (\code{/studio})] Requires login (``Continue with demo account''). Choose the class demo, surgical MRI or Midas Touch session, or upload a CSV, then press play:
+  \begin{itemize}
+    \item \textbf{MRI viewer:} a real whole-head T1 MRI (128 slices in axial, coronal and sagittal views). Each detected swipe scrolls through the head, Hold zooms where the hand points, and Cine mode plays the slices.
+    \item \textbf{Hand-movement view} and a phase timeline for KineGuard, the baseline and the recorded ground truth.
+    \item \textbf{Safety-gate slider ($\tau$)}, applied live in the browser, and a \textbf{Midas Touch rescue} counter (false clicks the baseline makes that KineGuard blocks).
+    \item \textbf{Session event log} and \textbf{What-if sliders} that change the speed, history and burst of a recorded stroke to see when it stops counting as a click.
+  \end{itemize}
+\end{description}
+
+\subsection{Uploading your own session}
+Upload a CSV with a header row and the 32 columns \code{X1} to \code{X32} in the format of Section~6.1, one row per frame at 30\,Hz.
+An optional \code{Phase} column (\code{D, P, S, H, R}) adds ground truth and accuracy figures.
+\code{sample\_sessions/} contains ready-made examples.
+
+\subsection{Routes and API}
+\begin{center}
+\footnotesize
+\begin{tabular}{lll}
+\toprule
+Route & Method & Purpose \\
+\midrule
+\code{/}, \code{/results} & GET & Landing and results pages \\
+\code{/login}, \code{/register}, \code{/logout} & GET/POST & Accounts (passwords stored as scrypt hashes in SQLite) \\
+\code{/studio} & GET & Workspace (login required) \\
+\code{/paper}, \code{/figures/<name>} & GET & Term paper PDF and figures \\
+\code{/samples/<name>}, \code{/sessions/<key>.csv} & GET & Download sample and demo sessions \\
+\code{/api/session/<key>} & GET & Run both models on a built-in session \\
+\code{/api/infer\_csv} & POST & Run both models on an uploaded CSV (\code{file} field) \\
+\code{/api/whatif} & POST & Classify a reshaped stroke (\code{speed}, \code{history}, \code{burst}) \\
+\code{/api/metrics} & GET & Benchmark metrics for the results page \\
+\bottomrule
+\end{tabular}
+\end{center}
+Environment variables: \code{KINEGUARD\_SECRET} (session key) and \code{KINEGUARD\_DB} (path of the user database, default \code{website/users.db}, created automatically with the demo account).
+
+%=====================================================================
+\section{Retraining and rebuilding}
+%=====================================================================
+These commands overwrite the saved model, metrics, figures or MRI images:
+\begin{lstlisting}
+python3 src/train_and_evaluate.py   # models/ and results/benchmark_metrics.json
+python3 src/generate_figures.py     # figures/
+python3 src/build_mri_atlas.py      # website/static/img/mri/ from data/mri/
+cd paper && pdflatex Term_Paper_Final_24MCCE02_Nitai_Dasa_Agrawal.tex
+\end{lstlisting}
+Training uses fixed random seeds, so it reproduces the reported results with the library versions in \code{requirements.txt}.
+
+%=====================================================================
+\section{Deployment}
+%=====================================================================
+\textbf{Docker} (from \code{Code\_and\_Website/}):
+\begin{lstlisting}
+docker build -f website/Dockerfile -t kineguard .
+docker run -p 5050:5050 kineguard
+\end{lstlisting}
+\textbf{Vercel} (free Hobby plan). Log in once, then build and publish (details in \code{deploy/DEPLOY.md}):
+\begin{lstlisting}
+npx --yes vercel@50.44.0 login
+./deploy/deploy_vercel.sh       # builds deploy/kineguard/ and publishes it
+\end{lstlisting}
+
+%=====================================================================
+\section{Troubleshooting}
+%=====================================================================
+\begin{description}
+  \item[The model fails to load / unpickling warnings] Install the exact versions in \code{requirements.txt}, especially \code{scikit-learn==1.4.1.post1}.
+  \item[Port 5050 already in use] \code{run\_final\_website.sh} frees the port first. Otherwise stop the other process, or start on another port: \code{PORT=5060}\linebreak[0]\code{ python3 website/server.py}.
+  \item[Uploaded CSV is rejected] The file must have a header row with columns \code{X1} to \code{X32} and numeric values.
+  \item[The browser does not open automatically] Open \url{http://127.0.0.1:5050} by hand.
+\end{description}
+
+%=====================================================================
+\section{Credits and references}
+%=====================================================================
+\begin{itemize}
+  \item Dataset: R.~C.~B. Madeo, P.~K. Wagner, S.~M. Peres, \emph{Gesture Phase Segmentation}, UCI Machine Learning Repository, \url{https://doi.org/10.24432/C5Z32C}.
+  \item Baseline: R.~C.~B. Madeo, C.~A.~M. Lima, S.~M. Peres, ``Gesture unit segmentation using support vector machines,'' ACM SAC 2013, \url{https://doi.org/10.1145/2480362.2480373}.
+  \item MRI: Colin 27 average brain, \copyright{} 1993-2009 Louis Collins, McConnell Brain Imaging Centre, MNI, McGill University; Holmes et al., J.~Comput.\ Assist.\ Tomogr.\ 22(2):324-333, 1998. File from the FieldTrip repository.
+  \item R.~J.~K. Jacob, ``What you look at is what you get: eye movement-based interaction techniques,'' CHI 1990.
+  \item A.~Kendon, \emph{Gesture: Visible Action as Utterance}, Cambridge University Press, 2004.
+\end{itemize}
+The full reference list is in the term paper.
+
+\end{document}

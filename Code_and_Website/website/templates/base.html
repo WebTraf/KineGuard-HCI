@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}KineGuard | Preventing accidental clicks in touchless gesture control{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="wrap nav-inner">
+      <a href="{{ url_for('landing') }}" class="brand" aria-label="KineGuard home">
+        <img class="brand-mark" src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="30" height="30" />
+        KineGuard
+      </a>
+      <nav class="nav-links" id="navLinks">
+        <a href="{{ url_for('landing') }}#how">Gestures</a>
+        <a href="{{ url_for('landing') }}#pipeline">How it works</a>
+        <a href="{{ url_for('results') }}" class="{{ 'active' if request.endpoint == 'results' }}">Results</a>
+        <a href="{{ url_for('landing') }}#paper">Paper</a>
+        {% if g.user %}
+          <a href="{{ url_for('studio') }}" class="{{ 'active' if request.endpoint == 'studio' }}">Workspace</a>
+        {% else %}
+          <a href="{{ url_for('login') }}" class="nav-mobile-only">Log in</a>
+          <a href="{{ url_for('register') }}" class="nav-mobile-only">Create account</a>
+        {% endif %}
+      </nav>
+      <div class="nav-actions">
+        {% if g.user %}
+          <span class="user-chip">
+            <span class="avatar">{{ g.user['full_name'][:1] | upper }}</span>
+            <span class="user-name">{{ g.user['full_name'].split(' (')[0] }}</span>
+          </span>
+          <a href="{{ url_for('logout') }}" class="btn btn-ghost">Log out</a>
+        {% else %}
+          <a href="{{ url_for('login') }}" class="btn btn-ghost hide-sm">Log in</a>
+          <form method="POST" action="{{ url_for('login') }}" class="inline-form">
+            <input type="hidden" name="demo_login" value="1" />
+            <button type="submit" class="btn btn-primary">Try live demo</button>
+          </form>
+        {% endif %}
+        <button type="button" class="btn btn-ghost btn-icon nav-toggle" id="navToggle" aria-label="Menu" aria-expanded="false" aria-controls="navLinks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flash-stack" id="flashStack">
+        {% for cat, msg in messages %}<div class="flash flash-{{ cat }}" role="status">{{ msg }}</div>{% endfor %}
+      </div>
+      <script>setTimeout(() => { const s = document.getElementById("flashStack"); if (s) s.remove(); }, 5000);</script>
+    {% endif %}
+  {% endwith %}
+
+  <main>{% block content %}{% endblock %}</main>
+  <script>
+    (() => {   // phone menu
+      const b = document.getElementById("navToggle"), n = document.getElementById("navLinks");
+      b.addEventListener("click", () => { const o = n.classList.toggle("open"); b.setAttribute("aria-expanded", o); });
+      n.querySelectorAll("a").forEach(a => a.addEventListener("click", () => { n.classList.remove("open"); b.setAttribute("aria-expanded", "false"); }));
+    })();
+  </script>
+
+  <footer class="footer">
+    <div class="wrap">
+      <span>&copy; 2026 KineGuard &middot; Nitai Dasa Agrawal (24MCCE02) &middot; HCI term project</span>
+      <span><a href="{{ url_for('paper') }}" target="_blank" rel="noopener">Term paper (PDF)</a> &middot; Data: <a href="https://archive.ics.uci.edu/dataset/302/gesture+phase+segmentation" target="_blank" rel="noopener">UCI Gesture Phase Segmentation</a> &middot; Baseline: <a href="https://doi.org/10.1145/2480362.2480373" target="_blank" rel="noopener">Madeo et al., 2013</a></span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,22 @@
+Colin 27 average brain (MNI), T1-weighted, 1 mm isotropic, whole head
+File: colin27_t1_1mm.nii.gz (gzip of single_subj_T1_1mm.nii)
+Obtained from the FieldTrip toolbox GitHub repository:
+  https://github.com/fieldtrip/fieldtrip/blob/master/template/anatomy/single_subj_T1_1mm.nii
+which documents it as the "colin27" brain at 1 mm downloaded from the MNI.
+Original source: https://nist.mni.mcgill.ca/colin-27-average-brain/
+
+Reference: C. J. Holmes, R. Hoge, L. Collins, R. Woods, A. W. Toga, A. C. Evans,
+"Enhancement of MR images using registration for signal averaging,"
+Journal of Computer Assisted Tomography, 22(2):324-333, 1998.
+https://doi.org/10.1097/00004728-199803000-00032
+
+Copyright (C) 1993-2009 Louis Collins, McConnell Brain Imaging Centre,
+Montreal Neurological Institute, McGill University.
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies.  The
+authors and McGill University make no representations about the
+suitability of this software for any purpose.  It is provided "as is"
+without express or implied warranty.  The authors are not responsible
+for any data loss, equipment damage, property loss, or injury to
+subjects or patients resulting from the use or misuse of this software package.

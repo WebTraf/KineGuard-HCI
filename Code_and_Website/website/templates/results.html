@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+{% block title %}Results | KineGuard{% endblock %}
+{% block content %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+<section class="page-head">
+  <div class="wrap">
+    <span class="eyebrow">Results</span>
+    <h1>From 56.10% to 92.00% accuracy, with {{ P.gated_fcr }}% false clicks.</h1>
+    <p class="lead">Six models evaluated on the same 1,975 held-out frames of the <a href="https://archive.ics.uci.edu/dataset/302/gesture+phase+segmentation" target="_blank" rel="noopener">UCI Gesture Phase Segmentation dataset</a>
+      (80/20 split of 9,873 frames at 30 Hz). The False click rate (FCR) is the share of non-stroke frames that would trigger a click.</p>
+    <div class="stat-grid" style="margin-top:2rem;">
+      <div class="card stat"><div class="label">Phase accuracy</div><div class="value">{{ "%.2f"|format(P.final_acc) }}%</div><div class="delta">baseline {{ "%.2f"|format(P.baseline_acc) }}%</div></div>
+      <div class="card stat"><div class="label">Macro-F<sub>1</sub></div><div class="value">{{ "%.2f"|format(P.final_f1) }}%</div><div class="delta">baseline {{ "%.2f"|format(P.baseline_f1) }}%</div></div>
+      <div class="card stat"><div class="label">ROC-AUC</div><div class="value">{{ "%.2f"|format(P.final_auc) }}%</div><div class="delta">baseline {{ "%.2f"|format(P.baseline_auc) }}%</div></div>
+      <div class="card stat good"><div class="label">False clicks</div><div class="value">{{ P.gated_fcr }}%</div><div class="delta">baseline {{ P.baseline_fcr }}% &middot; {{ P.latency_ms }} ms / frame</div></div>
+    </div>
+  </div>
+</section>
+
+<div class="wrap res">
+    <div class="card sources">
+      <div class="src">
+        <span class="src-label">Dataset</span>
+        <div><strong>UCI Gesture Phase Segmentation</strong>: Madeo, Wagner &amp; Peres, 9,873 Kinect frames at 30 Hz.
+          <div class="src-links"><a href="https://archive.ics.uci.edu/dataset/302/gesture+phase+segmentation" target="_blank" rel="noopener">UCI Machine Learning Repository &rarr;</a> <a href="https://doi.org/10.24432/C5Z32C" target="_blank" rel="noopener">DOI 10.24432/C5Z32C &rarr;</a> <a href="https://www.openml.org/d/4538" target="_blank" rel="noopener">OpenML ID 4538 &rarr;</a></div></div>
+      </div>
+      <div class="src">
+        <span class="src-label">Baseline</span>
+        <div><strong>Published single-layer MLP baseline</strong>: Madeo, Lima &amp; Peres, the dataset authors' own models.
+          <div class="src-links"><a href="https://doi.org/10.1145/2480362.2480373" target="_blank" rel="noopener">ACM SAC 2013 paper &rarr;</a> <a href="https://doi.org/10.1016/j.eswa.2016.02.021" target="_blank" rel="noopener">Expert Systems with Applications 2016 &rarr;</a></div></div>
+      </div>
+      <div class="src">
+        <span class="src-label">MRI scan</span>
+        <div><strong>Colin 27 whole-head T1 scan</strong>: &copy; McConnell Brain Imaging Centre, MNI, McGill University; Holmes et al., 1998. File from FieldTrip on GitHub.
+          <div class="src-links"><a href="https://nist.mni.mcgill.ca/colin-27-average-brain/" target="_blank" rel="noopener">MNI Colin 27 page &rarr;</a> <a href="https://doi.org/10.1097/00004728-199803000-00032" target="_blank" rel="noopener">Holmes et al. 1998 &rarr;</a> <a href="https://github.com/fieldtrip/fieldtrip/blob/master/template/anatomy/single_subj_T1_1mm.nii" target="_blank" rel="noopener">FieldTrip GitHub file &rarr;</a></div></div>
+      </div>
+    </div>
+  <div class="card">
+    <div class="card-head">
+      <h2 class="card-title">Model comparison</h2>
+      <span class="subtle">Held-out test frames, N = 1,975</span>
+    </div>
+    <div class="chart-box tall"><canvas id="cmpChart"></canvas></div>
+    <div class="table-wrap">
+      <table class="tbl" id="cmpTable">
+        <thead><tr><th>Model</th><th>Features</th><th>Accuracy</th><th>Macro-F<sub>1</sub></th><th>ROC-AUC</th><th>False clicks &darr;</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="source">With the safety gate at &tau; = {{ P.tau }}, the final model's false click rate drops further to {{ P.gated_fcr }}% (term paper, Table 1).</p>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2 class="card-title">Safety gate: safety vs. responsiveness</h2>
+      <span class="subtle">Click only if P(Stroke) &ge; &tau;</span>
+    </div>
+    <div class="gate-grid">
+      <div>
+        <label class="gate-label" for="tauRes">Confidence threshold <strong>&tau; = <span id="tauResVal">0.55</span></strong></label>
+        <input type="range" id="tauRes" min="0" max="12" step="1" value="5" class="range" />
+        <div class="gate-read">
+          <div><span class="label">False clicks</span><strong id="gFcr">-</strong></div>
+          <div><span class="label">Strokes recognised</span><strong id="gRec">-</strong></div>
+          <div><span class="label">Click precision</span><strong id="gPre">-</strong></div>
+        </div>
+        <p class="subtle" id="gateNote" style="margin-top:1rem;"></p>
+        <p class="source">Term paper, Fig. 8. At the default &tau; = {{ P.tau }}: {{ P.gated_fcr }}% false clicks (a {{ P.reduction }}% reduction from the baseline), {{ P.gated_recall }}% of strokes recognised, {{ P.gated_precision }}% click precision.</p>
+      </div>
+      <div class="chart-box"><canvas id="tauChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="res-row">
+    <div class="card">
+      <div class="card-head"><h2 class="card-title">Confusion matrices</h2><span class="subtle">Row = recorded phase, % of row</span></div>
+      <div class="cm-pair">
+        <div><div class="cm-title">Published baseline</div><div class="cm" id="cmBase"></div></div>
+        <div><div class="cm-title">KineGuard final</div><div class="cm" id="cmFinal"></div></div>
+      </div>
+      <p class="source">The baseline confuses Hold with Rest (both have almost no speed) and fires on Preparation and Retraction. The 500 ms window and speed-change features separate them.</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2 class="card-title">F<sub>1</sub> score per phase</h2><span class="subtle">Higher is better</span></div>
+      <div class="chart-box"><canvas id="f1Chart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="res-row">
+    <div class="card">
+      <div class="card-head"><h2 class="card-title">What the model relies on</h2><span class="subtle">Share of feature importance</span></div>
+      <div class="bars" id="groupBars"></div>
+      <p class="source">Over 73% of the importance comes from the three motion-memory windows: the model decides from how the hand has been moving, not from a single frame.</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2 class="card-title">Evaluation note: a stricter test</h2></div>
+      <p class="muted" style="margin-top:0;">The headline numbers use a random 80/20 split of frames, the same protocol as the published baseline. Neighbouring frames of one gesture are very similar and can fall on both sides of such a split, so this protocol is optimistic.</p>
+      <p class="muted" id="episodeNote"></p>
+      <p class="muted" style="margin-bottom:0;">The demo sessions in the workspace come from the same recordings, so their accuracy is higher than either held-out figure.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2 class="card-title">Figures from the term paper</h2>
+      <a class="btn btn-secondary" href="{{ url_for('paper') }}" target="_blank" rel="noopener">Open paper (PDF)</a>
+    </div>
+    <div class="gallery">
+      {% for f, cap in [
+        ("fig1_architecture_pipeline.png", "Fig. 1 · KineGuard architecture"),
+        ("fig2_model_comparison_bars.png", "Fig. 2 · Accuracy, Macro-F1 and ROC-AUC across models"),
+        ("fig3_ablation_trajectory.png", "Fig. 3 · Ablation: what each stage adds"),
+        ("fig4_confusion_matrices.png", "Fig. 4 · Confusion matrices, baseline vs. final"),
+        ("fig5_roc_and_calibration.png", "Fig. 5 · ROC curves and calibration"),
+        ("fig6_kinematic_phase_space.png", "Fig. 6 · Kinematic phase space"),
+        ("fig7_feature_importance.png", "Fig. 7 · Feature importance"),
+        ("fig8_midas_touch_pareto.png", "Fig. 8 · Safety gate trade-off and per-phase gains")] %}
+        <a class="fig" href="{{ url_for('figure', name=f) }}" target="_blank" rel="noopener">
+          <img src="{{ url_for('figure', name=f) }}" alt="{{ cap }}" loading="lazy" />
+          <span>{{ cap }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const NAMES = { D: "Rest", P: "Preparation", S: "Stroke", H: "Hold", R: "Retraction" };
+const ORDER = ["D", "P", "S", "H", "R"];
+const pct = v => v.toFixed(2) + "%";
+Chart.defaults.font.family = "Inter, sans-serif";
+Chart.defaults.color = "#8a94a6";
+
+fetch("/api/metrics").then(r => r.json()).then(m => {
+  /* ---- comparison chart + table ---- */
+  const last = m.models.length - 1;
+  new Chart(document.getElementById("cmpChart"), {
+    type: "bar",
+    data: {
+      labels: m.models.map(x => x.name),
+      datasets: [
+        { label: "Accuracy", data: m.models.map(x => x.accuracy), backgroundColor: m.models.map((x, i) => i === last ? css("--accent") : "#99d5cf") },
+        { label: "Macro-F1", data: m.models.map(x => x.macro_f1), backgroundColor: m.models.map((x, i) => i === last ? css("--accent-2") : "#a9d2ea") },
+        { label: "ROC-AUC", data: m.models.map(x => x.roc_auc), backgroundColor: m.models.map((x, i) => i === last ? "#475467" : "#d0d5dd") }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { y: { min: 0, max: 100, ticks: { callback: v => v + "%" }, grid: { color: "#eef0f3" } }, x: { grid: { display: false } } },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y.toFixed(2)}%` } } }
+    }
+  });
+  document.querySelector("#cmpTable tbody").innerHTML = m.models.map((x, i) =>
+    `<tr class="${i === last ? "best" : ""}"><td>${x.name}</td><td>${x.features}</td><td>${pct(x.accuracy)}</td><td>${pct(x.macro_f1)}</td><td>${pct(x.roc_auc)}</td><td>${pct(x.fcr)}</td></tr>`).join("");
+
+  /* ---- tau trade-off ---- */
+  const sw = m.tau_sweep.filter(t => t.tau >= 0.3 - 1e-9);
+  const slider = document.getElementById("tauRes");
+  slider.max = sw.length - 1;
+  slider.value = Math.max(0, sw.findIndex(t => Math.abs(t.tau - 0.55) < 1e-6));
+  const tauChart = new Chart(document.getElementById("tauChart"), {
+    type: "line",
+    data: {
+      labels: sw.map(t => t.tau.toFixed(2)),
+      datasets: [
+        { label: "Strokes recognised (recall)", data: sw.map(t => t.stroke_recall_pct), borderColor: css("--ph-s"), backgroundColor: css("--ph-s"), yAxisID: "y", tension: .25, pointRadius: 3 },
+        { label: "False clicks", data: sw.map(t => t.midas_false_command_rate_pct), borderColor: css("--danger"), backgroundColor: css("--danger"), yAxisID: "y2", tension: .25, pointRadius: 3 }
+      ]
+    },
+    plugins: [{
+      id: "cursor",
+      afterDatasetsDraw(c) {
+        const x = c.scales.x.getPixelForValue(parseInt(slider.value)), { top, bottom } = c.chartArea, ctx = c.ctx;
+        ctx.save(); ctx.strokeStyle = "#101828"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.restore();
+      }
+    }],
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: "index", intersect: false },
+      onClick: (e, el, c) => { const p = c.getElementsAtEventForMode(e, "index", { intersect: false }, true); if (p.length) { slider.value = p[0].index; updGate(); } },
+      scales: {
+        x: { title: { display: true, text: "τ" }, grid: { display: false } },
+        y: { min: 0, max: 100, title: { display: true, text: "Recall" }, ticks: { callback: v => v + "%" }, grid: { color: "#eef0f3" } },
+        y2: { position: "right", min: 0, max: 4, title: { display: true, text: "False clicks" }, ticks: { callback: v => v + "%" }, grid: { display: false } }
+      },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } } }
+    }
+  });
+  function updGate() {
+    const t = sw[parseInt(slider.value)];
+    document.getElementById("tauResVal").textContent = t.tau.toFixed(2);
+    document.getElementById("gFcr").textContent = pct(t.midas_false_command_rate_pct);
+    document.getElementById("gRec").textContent = pct(t.stroke_recall_pct);
+    document.getElementById("gPre").textContent = pct(t.stroke_precision_pct);
+    document.getElementById("gateNote").textContent =
+      t.tau < 0.5 ? "Low τ: responsive, but more uncertain strokes get through as clicks." :
+      t.tau <= 0.6 ? "Balanced: most strokes still click while uncertain ones are blocked. KineGuard's default is 0.55." :
+      "High τ: almost no accidental clicks, but the surgeon has to repeat many genuine strokes.";
+    tauChart.update("none");
+  }
+  slider.addEventListener("input", updGate); updGate();
+
+  /* ---- confusion matrices ---- */
+  function drawCM(el, cm) {
+    const idx = ORDER.map(c => m.classes.indexOf(c));
+    let h = `<div class="cm-cell head"></div>` + ORDER.map(c => `<div class="cm-cell head">${c}</div>`).join("");
+    idx.forEach((ri, r) => {
+      h += `<div class="cm-cell head" title="${NAMES[ORDER[r]]}">${ORDER[r]}</div>`;
+      idx.forEach((ci, c) => {
+        const v = cm[ri][ci], diag = r === c;
+        const bg = diag ? `rgba(13,148,136,${0.1 + v / 100 * 0.85})` : `rgba(220,38,38,${Math.min(0.85, v / 50)})`;
+        h += `<div class="cm-cell" style="background:${bg};color:${(diag && v > 55) || (!diag && v > 22) ? "#fff" : "#101828"}" title="Recorded ${NAMES[ORDER[r]]}, predicted ${NAMES[ORDER[c]]}">${v.toFixed(0)}</div>`;
+      });
+    });
+    el.innerHTML = h;
+  }
+  drawCM(document.getElementById("cmBase"), m.baseline_cm);
+  drawCM(document.getElementById("cmFinal"), m.final_cm);
+
+  /* ---- per-phase F1 ---- */
+  new Chart(document.getElementById("f1Chart"), {
+    type: "bar",
+    data: {
+      labels: ORDER.map(c => NAMES[c]),
+      datasets: [
+        { label: "Published baseline", data: ORDER.map(c => m.baseline_f1[c]), backgroundColor: "#d0d5dd" },
+        { label: "KineGuard final", data: ORDER.map(c => m.final_f1[c]), backgroundColor: ORDER.map(c => css("--ph-" + c.toLowerCase())) }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { y: { min: 0, max: 100, ticks: { callback: v => v + "%" }, grid: { color: "#eef0f3" } }, x: { grid: { display: false } } },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y.toFixed(1)}%` } } }
+    }
+  });
+
+  /* ---- feature groups ---- */
+  const LBL = {
+    "Macro-Temporal Window (500ms)": "500 ms motion window", "Meso-Temporal Window (233ms)": "233 ms motion window",
+    "Micro-Temporal Window (100ms)": "100 ms motion window", "Raw 3D Kinect Telemetry": "Raw Kinect signals",
+    "Causal Kinematic Jerk Differentials": "Frame-to-frame speed change", "Spatial Bimanual Coupling": "3D speeds and two-hand energy"
+  };
+  const mx = Math.max(...m.groups.map(g => g.importance_share_pct));
+  document.getElementById("groupBars").innerHTML = m.groups.map((g, i) =>
+    `<div class="bar-row ${i < 3 ? "best" : ""}"><div class="top"><span>${LBL[g.group] || g.group}</span><strong>${g.importance_share_pct.toFixed(1)}%</strong></div><div class="bar-track"><div class="bar-fill" style="width:${g.importance_share_pct / mx * 100}%"></div></div></div>`).join("");
+
+  if (m.episode) {
+    const e = m.episode;
+    document.getElementById("episodeNote").innerHTML =
+      `A stricter contiguous-episode test holds out every fifth block of 100 consecutive frames, so the model never sees any part of a held-out gesture. There, a three-model version of the ensemble with 5-frame causal smoothing reaches <strong>${pct(e.proposed_causal_smoothed_accuracy_pct)}</strong> accuracy (Macro-F<sub>1</sub> ${pct(e.proposed_causal_smoothed_macro_f1_pct)}) against <strong>${pct(e.baseline_mlp_accuracy_pct)}</strong> (Macro-F<sub>1</sub> ${pct(e.baseline_mlp_macro_f1_pct)}) for the baseline. KineGuard still clearly wins; generalising to unseen users is future work (term paper, Section 6.2).`;
+  }
+});
+</script>
+{% endblock %}

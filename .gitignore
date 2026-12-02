@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+Code_and_Website/website/users.db
+Code_and_Website/deploy/kineguard/
+.vercel/
+*.aux
+*.log
+*.out
+*.toc

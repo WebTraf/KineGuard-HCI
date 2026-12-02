@@ -1,0 +1,910 @@
+{% extends "base.html" %}
+{% block title %}Workspace | KineGuard{% endblock %}
+{% block content %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+<div class="wrap ws">
+  <div class="ws-hero">
+    <div class="ws-head">
+      <div>
+        <h1>Workspace</h1>
+        <div class="muted" id="sessionMeta">Loading session&hellip;</div>
+      </div>
+      <div class="ws-head-actions">
+        <label class="tool-label" for="sessionSelect">Session</label>
+        <select class="form-control" id="sessionSelect" aria-label="Session" onchange="selectSession(this.value)">
+          {% for k, label in sessions %}<option value="{{ k }}">{{ label }}</option>{% endfor %}
+          {% for s in samples %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+        </select>
+        <label class="btn btn-primary" id="uploadBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+          <span id="uploadText">Upload CSV</span>
+          <input type="file" accept=".csv" hidden onchange="uploadCSV(this)" />
+        </label>
+        <details class="menu">
+          <summary class="btn btn-secondary">Sample CSVs <span aria-hidden="true">&#9662;</span></summary>
+          <div class="menu-pop">
+            <div class="menu-title">Download a recording to try Upload</div>
+            {% for s in samples %}<a href="{{ url_for('sample_file', name=s) }}">{{ s }}</a>{% endfor %}
+            {% for k, label in sessions %}<a href="{{ url_for('session_file', key=k) }}">{{ k }}.csv</a>{% endfor %}
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <nav class="jump" aria-label="Workspace sections">
+      <a href="#sec-viewer" style="--c:var(--accent)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 0 0-5.9-.8A3 3 0 0 0 4 9a3 3 0 0 0 .5 5.6A3 3 0 0 0 9 18a3 3 0 0 0 3 1V5z"/><path d="M12 5a3 3 0 0 1 5.9-.8A3 3 0 0 1 20 9a3 3 0 0 1-.5 5.6A3 3 0 0 1 15 18a3 3 0 0 1-3 1"/></svg>MRI viewer</a>
+      <a href="#sec-gesture" style="--c:var(--ph-s)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Gesture &amp; safety gate</a>
+      <a href="#sec-hand" style="--c:var(--ph-p)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16.8a2 2 0 0 1 2.9-2.8L8 15.8"/></svg>Hand movement</a>
+      <a href="#sec-timeline" style="--c:var(--ph-h)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>Timeline</a>
+      <a href="#sec-whatif" style="--c:var(--ph-r)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>What-if</a>
+      <a href="#sec-events" style="--c:#db2777"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Events</a>
+    </nav>
+  </div>
+
+  <div class="kpis four">
+    <div class="card kpi tint" style="--c:#0d9488">
+      <span class="kpi-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+      <div class="label">KineGuard accuracy</div>
+      <div class="value" id="w3Acc">-</div>
+      <div class="hint" id="accHint">On this session</div>
+    </div>
+    <div class="card kpi tint" style="--c:#64748b">
+      <span class="kpi-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>
+      <div class="label">Baseline accuracy</div>
+      <div class="value" id="baseAcc">-</div>
+      <div class="hint">Published neural network</div>
+    </div>
+    <div class="card kpi tint" style="--c:#0284c7">
+      <span class="kpi-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+      <div class="label">False clicks</div>
+      <div class="value"><span id="falseClicks">-</span> <span class="vs" id="baseFc"></span></div>
+      <div class="hint" id="fcHint">Non-stroke frames that click</div>
+    </div>
+    <div class="card kpi tint" style="--c:#7c3aed">
+      <span class="kpi-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/></svg></span>
+      <div class="label">Midas Touch rescues</div>
+      <div class="value" id="rescues">-</div>
+      <div class="hint" id="rescueHint">Baseline mistakes avoided</div>
+    </div>
+  </div>
+
+  <div class="ws-row">
+    <div class="card" id="sec-viewer">
+      <div class="card-head">
+        <h2 class="card-title"><span class="ct-ic" style="--c:var(--accent)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 0 0-5.9-.8A3 3 0 0 0 4 9a3 3 0 0 0 .5 5.6A3 3 0 0 0 9 18a3 3 0 0 0 3 1V5z"/><path d="M12 5a3 3 0 0 1 5.9-.8A3 3 0 0 1 20 9a3 3 0 0 1-.5 5.6A3 3 0 0 1 15 18a3 3 0 0 1-3 1"/></svg></span>MRI viewer</h2>
+        <span class="pill" id="viewerState">-</span>
+      </div>
+      <div class="viewer-tools">
+        <div class="seg" id="planeSeg" role="group" aria-label="Scan plane">
+          <button type="button" data-p="axial" class="on">Axial</button><button type="button" data-p="coronal">Coronal</button><button type="button" data-p="sagittal">Sagittal</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="cineBtn" aria-pressed="false" title="Sweep through the whole head">&#9654; Cine sweep</button>
+      </div>
+      <canvas id="mriCanvas" class="viewer-canvas" style="aspect-ratio:720/420;"></canvas>
+      <div class="player">
+        <button class="btn btn-primary btn-icon" id="playBtn" onclick="togglePlay()" aria-label="Play"></button>
+        <button class="btn btn-secondary btn-icon" onclick="stepFrame(-1)" aria-label="Previous frame">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button class="btn btn-secondary btn-icon" onclick="stepFrame(1)" aria-label="Next frame">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+        <input type="range" id="fSlider" min="0" max="0" value="0" aria-label="Frame" oninput="pause(); showFrame(parseInt(this.value))" />
+        <select class="form-control" id="speedSel" aria-label="Playback speed">
+          <option value="0.25">0.25&times;</option>
+          <option value="0.5" selected>0.5&times;</option>
+          <option value="1">1&times;</option>
+        </select>
+        <span class="time" id="tLabel">0.00 s &middot; frame 0</span>
+      </div>
+      <div class="chips">
+        <span class="chip" style="--c:var(--ph-s)">Swipe &rarr; / &uarr; next slices</span>
+        <span class="chip" style="--c:var(--ph-s)">Swipe &larr; / &darr; previous</span>
+        <span class="chip" style="--c:var(--ph-h)">Hold = zoom</span>
+        <span class="chip plain"><kbd>Space</kbd> play &middot; <kbd>&larr;</kbd><kbd>&rarr;</kbd> step</span>
+      </div>
+      <details class="credit"><summary>MRI: Colin 27 (MNI) &middot; credits &amp; references</summary><p>MRI: Colin 27 average brain, T1-weighted whole-head scan, &copy; 1993-2009 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University
+        (<a href="https://nist.mni.mcgill.ca/colin-27-average-brain/" target="_blank" rel="noopener">source</a>). Reference: Holmes et al., &ldquo;Enhancement of MR images using registration for signal averaging,&rdquo; J. Comput. Assist. Tomogr. 22(2):324-333, 1998 (<a href="https://doi.org/10.1097/00004728-199803000-00032" target="_blank" rel="noopener">doi</a>).
+        File obtained from the <a href="https://github.com/fieldtrip/fieldtrip/blob/master/template/anatomy/single_subj_T1_1mm.nii" target="_blank" rel="noopener">FieldTrip GitHub repository</a>. Used under the MNI copyright notice.</p></details>
+    </div>
+
+    <div class="card" id="sec-gesture">
+      <div class="card-head"><h2 class="card-title"><span class="ct-ic" style="--c:var(--ph-s)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></span>Current gesture</h2></div>
+      <div class="phase-now">
+        <div class="name" id="w3Phase">-</div>
+        <div class="action" id="phaseAction">&nbsp;</div>
+        <div class="compare">
+          <span id="gtPhase">Recorded: -</span>
+          <span id="basePhase">Baseline: -</span>
+        </div>
+      </div>
+      <div class="subtle" style="margin-bottom:.6rem;">KineGuard confidence per phase</div>
+      <div id="probBars"></div>
+      <div class="gate-box">
+        <label for="tauSlider" class="gate-label">Safety gate <strong>&tau; = <span id="tauVal">{{ "%.2f"|format(tau) }}</span></strong></label>
+        <input type="range" id="tauSlider" class="range" min="0.30" max="0.90" step="0.05" value="{{ tau }}" />
+        <div class="subtle">A Stroke clicks only if its confidence is at least &tau;. Lower = more responsive, higher = safer.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-row">
+    <div class="card" id="sec-hand">
+      <div class="card-head">
+        <h2 class="card-title"><span class="ct-ic" style="--c:var(--ph-p)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16.8a2 2 0 0 1 2.9-2.8L8 15.8"/></svg></span>Hand movement</h2>
+        <span class="pill" id="handBadge">-</span>
+      </div>
+      <canvas id="sceneCanvas" class="scene-canvas" style="aspect-ratio:720/400;"></canvas>
+      <p class="subtle" style="margin:.6rem 0 0;">Mirrored camera view of the recorded hand motion; the monitor follows KineGuard's decision.</p>
+    </div>
+    <div class="card" id="sec-timeline">
+      <div class="card-head">
+        <h2 class="card-title"><span class="ct-ic" style="--c:var(--ph-h)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span>Session timeline</h2>
+        <span class="subtle">Click to jump</span>
+      </div>
+      <div class="chart-box"><canvas id="speedChart"></canvas></div>
+      <div class="legend">
+        <span><span class="dot" style="background:var(--ph-d)"></span>Rest</span>
+        <span><span class="dot" style="background:var(--ph-p)"></span>Preparation</span>
+        <span><span class="dot" style="background:var(--ph-s)"></span>Stroke</span>
+        <span><span class="dot" style="background:var(--ph-h)"></span>Hold</span>
+        <span><span class="dot" style="background:var(--ph-r)"></span>Retraction</span>
+      </div>
+      <p class="subtle" style="margin:.5rem 0 0;">Dark line: right-hand speed. Green line: KineGuard's Stroke confidence, dashed: &tau;. Shading: KineGuard's decision. Top strip: recorded phase.</p>
+    </div>
+  </div>
+
+  <div class="ws-row even">
+    <div class="card" id="sec-whatif">
+      <div class="card-head">
+        <h2 class="card-title"><span class="ct-ic" style="--c:var(--ph-r)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></span>What-if: shape a stroke</h2>
+        <button class="btn btn-ghost" onclick="resetWhatIf()">Reset</button>
+      </div>
+      <p class="subtle" style="margin-top:-.4rem;">Starts from a recorded swipe (20 frames). Change how it was performed and KineGuard classifies the last frame.</p>
+      <div class="wi-slider"><label for="wiSpeed">Hand speed now <strong id="wiSpeedV">1.0&times;</strong></label><input type="range" class="range" id="wiSpeed" min="0" max="2.5" step="0.1" value="1" /></div>
+      <div class="wi-slider"><label for="wiHistory">Movement in the previous 0.5 s <strong id="wiHistoryV">1.0&times;</strong></label><input type="range" class="range" id="wiHistory" min="0" max="2.5" step="0.1" value="1" /></div>
+      <div class="wi-slider"><label for="wiBurst">Acceleration burst <strong id="wiBurstV">1.0&times;</strong></label><input type="range" class="range" id="wiBurst" min="0" max="2.5" step="0.1" value="1" /></div>
+      <div class="wi-result" id="wiResult">&nbsp;</div>
+      <div id="wiBars"></div>
+    </div>
+    <div class="card" id="sec-events">
+      <div class="card-head">
+        <h2 class="card-title"><span class="ct-ic" style="--c:#db2777"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span>Session events</h2>
+        <span class="subtle" id="evCount"></span>
+      </div>
+      <div class="events" id="events"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const NAMES = { D: "Rest", P: "Preparation", S: "Stroke", H: "Hold", R: "Retraction" };
+const ACTIONS = { D: "Ignored: hands at rest", P: "Hover feedback: no click", S: "Click: scroll MRI slices", H: "Continuous zoom", R: "Ignored: hand lowering" };
+const COLORS = { D: css("--ph-d"), P: css("--ph-p"), S: css("--ph-s"), H: css("--ph-h"), R: css("--ph-r") };
+const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+const SAMPLE_URL = "{{ url_for('sample_file', name='__N__') }}";
+const SESSION_LABELS = {{ sessions | tojson }}.reduce((o, [k, l]) => (o[k] = l, o), {});
+
+let data = null, cur = 0, playing = false, acc = 0, chart = null;
+let tau = {{ tau }};
+// confidence safety gate: a Stroke only clicks when P(Stroke) >= tau, otherwise it becomes safe hover
+const blocked = f => f.int_phase === "S" && f.int_probs.S < tau;
+const eff = f => blocked(f) ? "P" : f.int_phase;
+const actionOf = f => blocked(f) ? `Blocked: uncertain stroke (${(f.int_probs.S * 100).toFixed(0)}% < τ), hover only` : ACTIONS[f.int_phase];
+let track = [];           // per-frame precomputed UI state
+let effects = [];         // transient ripples / flashes
+let trail = [];
+let zoomShown = 1, lastT = performance.now();
+const hand = { r: null, l: null };
+
+/* MRI volume: Colin 27 whole-head T1 scan (MNI), {{ mri_slices }} slices per view in image grids */
+const ATLAS_URL = "{{ url_for('static', filename='img/mri/') }}";
+const PLANE_NAMES = { axial: "Axial", coronal: "Coronal", sagittal: "Sagittal" };
+const PLANE_AXIS = { axial: "z", coronal: "y", sagittal: "x" };
+const atlas = { meta: null, img: {} };
+fetch(ATLAS_URL + "atlas.json").then(r => r.json()).then(m => {
+  atlas.meta = m;
+  for (const p in m.planes) { const im = new Image(); im.src = ATLAS_URL + m.planes[p].image; atlas.img[p] = im; }
+});
+const N_SLICES = {{ mri_slices }}, MID_SLICE = Math.round(N_SLICES / 2);
+let plane = "axial", sliceShown = MID_SLICE, focus = [0.5, 0.5];
+let cine = false, cinePos = 0, cineDir = 1;   // Cine: sweep through the whole head like a scan video
+
+// draw slice `idx` (fractional values blend two neighbouring slices) of `pl` into a square,
+// showing a window of 1/zoom of the image centred on `fc` (0..1 image coordinates)
+function drawSlice(ctx, pl, idx, dx, dy, size, zoom, fc) {
+  const m = atlas.meta, im = atlas.img[pl];
+  if (!m || !im || !im.complete || !im.naturalWidth) return false;
+  const T = m.tile, w = T / zoom;
+  const cx = clamp(fc[0] * T, w / 2, T - w / 2), cy = clamp(fc[1] * T, w / 2, T - w / 2);
+  const a = clamp(Math.floor(idx), 0, m.slices - 1), b = clamp(a + 1, 0, m.slices - 1), fr = idx - a;
+  const blit = n => ctx.drawImage(im, (n % m.cols) * T + cx - w / 2, Math.floor(n / m.cols) * T + cy - w / 2, w, w, dx, dy, size, size);
+  ctx.globalAlpha = 1; blit(a);
+  if (fr > 0.02 && b !== a) { ctx.globalAlpha = fr; blit(b); ctx.globalAlpha = 1; }
+  return true;
+}
+
+// direction and size of the swipe that starts at frame i, from the recorded right-hand velocity
+function swipeOf(i) {
+  let vx = 0, vy = 0;
+  for (let j = i; j < Math.min(data.frames.length, i + 20) && eff(data.frames[j]) === "S"; j++) { vx += data.frames[j].rh[0]; vy += data.frames[j].rh[1]; }
+  const horiz = Math.abs(vx) >= Math.abs(vy), v = horiz ? vx : vy;
+  const dir = v >= 0 ? 1 : -1;
+  const steps = clamp(Math.round(Math.hypot(vx, vy) * 150), 8, 32);   // a swipe sweeps through 8-32 slices
+  const arrow = horiz ? (dir > 0 ? "→" : "←") : (dir > 0 ? "↑" : "↓");
+  const word = horiz ? (dir > 0 ? "right" : "left") : (dir > 0 ? "up" : "down");
+  return { dir, steps, arrow, word };
+}
+
+/* ---------- canvas helpers ---------- */
+function fitCanvas(cv, W, H) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || W;
+  const pw = Math.round(w * dpr), ph = Math.round(w * H / W * dpr);
+  if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  return ctx;
+}
+function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function alpha(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* ---------- per-frame state (deterministic, so scrubbing is consistent) ---------- */
+const R_SHOULDER = [282, 178], L_SHOULDER = [138, 178];
+const ANCHORS = { D: [302, 350], P: [352, 262], S: [418, 196], H: [404, 186], R: [338, 296] };
+const CURL = { D: 0.75, P: 0.35, S: 0.0, H: 0.05, R: 0.55 };
+const SPREAD = { D: 0.04, P: 0.08, S: 0.14, H: 0.26, R: 0.06 };
+
+function precompute() {
+  track = [];
+  let slice = MID_SLICE, lastS = -99, zoom = 1, hold = 0, ox = 0, oy = 0, lx = 0, ly = 0;
+  const phaseOf = f => f.ground_truth || f.int_phase;
+  // position of each frame inside its run of consecutive same-phase frames (0..1)
+  const prog = new Array(data.frames.length).fill(0);
+  for (let i = 0; i < data.frames.length;) {
+    let j = i; while (j < data.frames.length && phaseOf(data.frames[j]) === phaseOf(data.frames[i])) j++;
+    for (let k = i; k < j; k++) prog[k] = j - i > 1 ? (k - i) / (j - i - 1) : 0.5;
+    i = j;
+  }
+  data.frames.forEach((f, i) => {
+    const p = eff(f);
+    let stroke = false, sw = null;
+    // one click per stroke: a new click needs >10 frames (1/3 s) without Stroke since the last one.
+    // The swipe direction scrolls forward (right / up) or back (left / down) through the slices.
+    if (p === "S") {
+      if (i - lastS > 10) {
+        sw = swipeOf(i);
+        const next = clamp(slice + sw.dir * sw.steps, 0, N_SLICES - 1);
+        sw.moved = next - slice; slice = next; stroke = true;
+      }
+      lastS = i;
+    }
+    if (p === "H") { zoom = Math.min(2.2, zoom + 0.022); hold = Math.min(1, hold + 1 / 30); }
+    else { hold = 0; if (p === "D" || p === "R") zoom = Math.max(1, zoom - 0.03); }
+    // leaky integration of recorded hand velocity -> displacement around the phase pose
+    ox = 0.88 * ox + f.rh[0]; oy = 0.88 * oy + f.rh[1];
+    lx = 0.85 * lx + f.lh[0]; ly = 0.85 * ly + f.lh[1];
+    const ph = phaseOf(f), a = ANCHORS[ph];
+    const swipe = ph === "S" ? [-38 + 76 * prog[i], -10 * Math.sin(Math.PI * prog[i])] : [0, 0];
+    track.push({
+      slice, zoom, hold, stroke, swipe: sw, phase: ph,
+      rt: [a[0] + swipe[0] + clamp(ox * 500, -45, 45), a[1] + swipe[1] + clamp(-oy * 500, -45, 45)],
+      lt: [128 + clamp(lx * 220, -18, 18), 352 + clamp(-ly * 220, -22, 10)]
+    });
+  });
+  // centred moving average over ±4 frames: removes frame-to-frame sensor noise
+  // and turns sudden phase changes into smooth arm movements
+  for (const key of ["rt", "lt"]) {
+    const raw = track.map(t => t[key]);
+    track.forEach((t, i) => {
+      const win = raw.slice(Math.max(0, i - 4), i + 5);
+      t[key] = [win.reduce((a, p) => a + p[0], 0) / win.length, win.reduce((a, p) => a + p[1], 0) / win.length];
+    });
+  }
+}
+
+/* ---------- arm + hand drawing ---------- */
+function solveElbow(s, w, L1, L2, preferDown) {
+  let dx = w[0] - s[0], dy = w[1] - s[1];
+  const d = clamp(Math.hypot(dx, dy), 1, L1 + L2 - 0.5);
+  const base = Math.atan2(dy, dx);
+  const wx = s[0] + d * Math.cos(base), wy = s[1] + d * Math.sin(base);
+  const a = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
+  // always bend to the same side so the elbow never flips
+  const bend = preferDown ? a : -a;
+  const e = [s[0] + L1 * Math.cos(base + bend), s[1] + L1 * Math.sin(base + bend)];
+  return { e, w: [wx, wy] };
+}
+
+function seg(ctx, a, b, width, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+}
+
+function drawGlove(ctx, w, ang, curl, spread, mirror) {
+  const glove = "#cfe6fb", edge = "#8fb8de";
+  const ux = Math.cos(ang), uy = Math.sin(ang), px = -uy * mirror, py = ux * mirror;
+  const c = [w[0] + ux * 13, w[1] + uy * 13];
+  const fingers = [];
+  for (let k = 0; k < 4; k++) {
+    const off = (k - 1.5) * 6.2, fan = (k - 1.5) * spread;
+    const base = [c[0] + ux * 9 + px * off, c[1] + uy * 9 + py * off];
+    const a1 = ang + fan * mirror, l1 = k === 0 || k === 3 ? 10 : 12;
+    const m = [base[0] + Math.cos(a1) * l1, base[1] + Math.sin(a1) * l1];
+    const a2 = a1 + curl * 1.5 * mirror, l2 = k === 0 || k === 3 ? 8 : 10;
+    fingers.push([base, m, [m[0] + Math.cos(a2) * l2, m[1] + Math.sin(a2) * l2]]);
+  }
+  const tb = [c[0] - px * 9, c[1] - py * 9];
+  const ta = ang - (0.9 - curl * 0.5) * mirror;
+  const thumb = [tb, [tb[0] + Math.cos(ta) * 13, tb[1] + Math.sin(ta) * 13]];
+  for (const [col, wd] of [[edge, 9], [glove, 6.5]]) {
+    for (const f of fingers) {
+      ctx.strokeStyle = col; ctx.lineWidth = wd; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.beginPath(); ctx.moveTo(...f[0]); ctx.lineTo(...f[1]); ctx.lineTo(...f[2]); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(...thumb[0]); ctx.lineTo(...thumb[1]); ctx.stroke();
+    if (col === edge) {
+      ctx.fillStyle = edge; ctx.beginPath(); ctx.ellipse(c[0], c[1], 14.5, 13.5, ang, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = glove; ctx.beginPath(); ctx.ellipse(c[0], c[1], 13, 12, ang, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  return c;
+}
+
+function drawArm(ctx, s, target, mirror, curl, spread) {
+  const { e, w } = solveElbow(s, target, 84, 80, mirror === 1);
+  seg(ctx, s, e, 30, "#3d8cab");            // sleeve
+  seg(ctx, s, [s[0] + (e[0] - s[0]) * 0.55, s[1] + (e[1] - s[1]) * 0.55], 31, "#3d8cab");
+  seg(ctx, [s[0] + (e[0] - s[0]) * 0.6, s[1] + (e[1] - s[1]) * 0.6], e, 21, "#efc4a2");
+  seg(ctx, e, w, 20, "#efc4a2");            // forearm
+  seg(ctx, [e[0] + (w[0] - e[0]) * 0.55, e[1] + (w[1] - e[1]) * 0.55], w, 19, "#cfe6fb"); // glove cuff
+  const ang = Math.atan2(w[1] - e[1], w[0] - e[0]);
+  const c = drawGlove(ctx, w, ang, curl, spread, mirror);
+  return { e, w, c };
+}
+
+/* ---------- scene ---------- */
+function drawScene(f, t) {
+  const ctx = fitCanvas(document.getElementById("sceneCanvas"), 720, 400);
+  const st = track[cur], pred = eff(f), pc = COLORS[pred];
+
+  const bg = ctx.createLinearGradient(0, 0, 0, 400);
+  bg.addColorStop(0, "#f8fafc"); bg.addColorStop(1, "#e8edf3");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, 720, 400);
+  ctx.strokeStyle = "rgba(15,23,42,0.04)"; ctx.lineWidth = 1;
+  for (let x = 0; x < 720; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 400); ctx.stroke(); }
+
+  // depth camera + field of view
+  ctx.fillStyle = "rgba(13,148,136,0.045)";
+  ctx.beginPath(); ctx.moveTo(596, 236); ctx.lineTo(90, 70); ctx.lineTo(90, 400); ctx.lineTo(330, 400); ctx.closePath(); ctx.fill();
+  rrect(ctx, 560, 228, 74, 15, 5); ctx.fillStyle = "#1f2937"; ctx.fill();
+  for (const dx of [572, 597, 622]) { ctx.fillStyle = dx === 597 ? "#38bdf8" : "#475569"; ctx.beginPath(); ctx.arc(dx, 235.5, 3.2, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = "#64748b"; ctx.font = "500 11px Inter, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("Depth camera", 597, 260); ctx.textAlign = "left";
+
+  // monitor showing the MRI
+  ctx.fillStyle = "#94a3b8"; ctx.fillRect(593, 186, 8, 42);
+  rrect(ctx, 496, 34, 202, 156, 12); ctx.fillStyle = "#111827"; ctx.fill();
+  ctx.save(); rrect(ctx, 504, 42, 186, 140, 6); ctx.clip();
+  ctx.fillStyle = "#000"; ctx.fillRect(504, 42, 186, 140);
+  drawSlice(ctx, plane, sliceShown, 531, 46, 132, zoomShown, focus);
+  ctx.restore();
+  ctx.fillStyle = "#e5e7eb"; ctx.font = "600 10px Inter, sans-serif";
+  ctx.fillText(`${PLANE_NAMES[plane]} ${Math.round(sliceShown) + 1}/${N_SLICES}`, 512, 56);
+
+  // interaction zone
+  const zone = [328, 118, 160, 160];
+  const inZone = hand.r && hand.r.c && hand.r.c[0] > zone[0] && hand.r.c[0] < zone[0] + zone[2] && hand.r.c[1] > zone[1] && hand.r.c[1] < zone[1] + zone[3];
+  rrect(ctx, ...zone, 14);
+  ctx.fillStyle = inZone && pred !== "D" && pred !== "R" ? alpha(pc, 0.10) : "rgba(100,116,139,0.04)"; ctx.fill();
+  ctx.setLineDash([6, 5]); ctx.strokeStyle = inZone ? alpha(pc, 0.7) : "rgba(100,116,139,0.45)"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#64748b"; ctx.font = "500 11px Inter, sans-serif"; ctx.fillText("Interaction zone", zone[0] + 10, zone[1] + 18);
+
+  // body
+  const cx = 210;
+  ctx.fillStyle = "#3d8cab";
+  ctx.beginPath();
+  ctx.moveTo(cx - 72, 170); ctx.quadraticCurveTo(cx - 92, 176, cx - 90, 210);
+  ctx.lineTo(cx - 78, 400); ctx.lineTo(cx + 78, 400); ctx.lineTo(cx + 90, 210);
+  ctx.quadraticCurveTo(cx + 92, 176, cx + 72, 170); ctx.closePath(); ctx.fill();
+  const sh = ctx.createLinearGradient(cx - 90, 0, cx + 90, 0);
+  sh.addColorStop(0, "rgba(255,255,255,0.08)"); sh.addColorStop(1, "rgba(0,0,0,0.12)");
+  ctx.fillStyle = sh; ctx.fill();
+  ctx.fillStyle = "#efc4a2"; ctx.fillRect(cx - 13, 140, 26, 34);
+  ctx.beginPath(); ctx.moveTo(cx - 24, 168); ctx.lineTo(cx + 24, 168); ctx.lineTo(cx, 204); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,0.12)"; ctx.lineWidth = 2; ctx.strokeRect(cx - 62, 236, 30, 26);
+
+  // head: cap, face, mask
+  ctx.fillStyle = "#efc4a2"; ctx.beginPath(); ctx.ellipse(cx, 112, 33, 38, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#0f766e"; ctx.beginPath(); ctx.ellipse(cx, 92, 36, 26, 0, Math.PI, 0); ctx.lineTo(cx + 36, 96); ctx.lineTo(cx - 36, 96); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#1f2937"; ctx.beginPath(); ctx.ellipse(cx - 12, 108, 3, 3.5, 0, 0, Math.PI * 2); ctx.ellipse(cx + 12, 108, 3, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+  rrect(ctx, cx - 28, 118, 56, 30, 9); ctx.fillStyle = "#d6e8f7"; ctx.fill();
+  ctx.strokeStyle = "#a9c6e0"; ctx.lineWidth = 1.2;
+  for (const y of [126, 133, 140]) { ctx.beginPath(); ctx.moveTo(cx - 22, y); ctx.lineTo(cx + 22, y); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(cx - 28, 124); ctx.lineTo(cx - 33, 110); ctx.moveTo(cx + 28, 124); ctx.lineTo(cx + 33, 110); ctx.stroke();
+
+  // arms (left resting, right active)
+  const L = drawArm(ctx, L_SHOULDER, hand.l, -1, 0.7, 0.04);
+  const R = drawArm(ctx, R_SHOULDER, hand.r.t, 1, hand.r.curl, hand.r.spread);
+  hand.r.c = R.c;
+
+  // tracked skeleton overlay
+  ctx.strokeStyle = "rgba(13,148,136,0.55)"; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(...L.w); ctx.lineTo(...L.e); ctx.lineTo(...L_SHOULDER); ctx.lineTo(...R_SHOULDER); ctx.lineTo(...R.e); ctx.lineTo(...R.w); ctx.lineTo(...R.c); ctx.stroke();
+  for (const j of [L.w, L.e, L_SHOULDER, R_SHOULDER, R.e, R.w, R.c]) {
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = "#0d9488"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(j[0], j[1], 3.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+
+  // trail
+  trail.forEach((p, i) => {
+    ctx.globalAlpha = (i + 1) / trail.length * 0.7;
+    ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, 2 + 2.5 * (i / trail.length), 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // phase feedback around the hand
+  const hc = R.c;
+  if (pred === "P") {
+    ctx.save(); ctx.translate(hc[0], hc[1]); ctx.rotate(t / 600);
+    ctx.setLineDash([5, 5]); ctx.strokeStyle = COLORS.P; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  } else if (pred === "H") {
+    ctx.strokeStyle = alpha(COLORS.H, 0.2); ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(hc[0], hc[1], 30, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = COLORS.H;
+    ctx.beginPath(); ctx.arc(hc[0], hc[1], 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * st.hold); ctx.stroke();
+  }
+  effects = effects.filter(e => t - e.t0 < 900);
+  for (const e of effects) {
+    const k = clamp((t - e.t0) / 700, 0, 1);
+    ctx.strokeStyle = alpha(COLORS.S, 1 - k); ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(e.x, e.y, 18 + k * 50, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = alpha(COLORS.S, (1 - k) * 0.25); ctx.fillRect(504, 42, 186, 140);
+  }
+
+  // labels
+  rrect(ctx, 14, 14, 196, 50, 10); ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fill();
+  ctx.strokeStyle = "#e4e7ec"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.font = "500 11px Inter, sans-serif"; ctx.fillStyle = "#64748b";
+  ctx.fillText("Recorded", 26, 34); ctx.fillText("KineGuard", 26, 53);
+  ctx.font = "600 12px Inter, sans-serif";
+  ctx.fillStyle = COLORS[st.phase]; ctx.fillText(f.ground_truth ? NAMES[f.ground_truth] : "not labelled", 96, 34);
+  ctx.fillStyle = pc; ctx.fillText(blocked(f) ? "Stroke blocked (τ)" : NAMES[pred], 96, 53);
+  ctx.fillStyle = "#94a3b8"; ctx.font = "500 11px Inter, sans-serif"; ctx.textAlign = "right";
+  ctx.fillText("Mirrored camera view · 30 Hz", 706, 388); ctx.textAlign = "left";
+}
+
+/* ---------- MRI viewer ---------- */
+const VIEW = { x: 158, y: 8, size: 404 };
+function cursorFrac() {   // hand position inside the interaction zone -> 0..1 on the image
+  if (!hand.r || !hand.r.c) return null;
+  return [clamp((hand.r.c[0] - 328) / 160, 0.05, 0.95), clamp((hand.r.c[1] - 118) / 160, 0.05, 0.95)];
+}
+
+function drawLocalizer(ctx, x, y, sz) {
+  const m = atlas.meta; if (!m) return;
+  const L = m.planes[plane].localizer;
+  ctx.save();
+  rrect(ctx, x - 1, y - 1, sz + 2, sz + 2, 6); ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1; ctx.stroke();
+  rrect(ctx, x, y, sz, sz, 5); ctx.clip();
+  drawSlice(ctx, L.ref, L.tile, x, y, sz, 1, [0.5, 0.5]);
+  const a = clamp(Math.floor(sliceShown), 0, N_SLICES - 1), b = Math.min(N_SLICES - 1, a + 1);
+  const pos = L.pos[a] + (L.pos[b] - L.pos[a]) * (sliceShown - a);
+  ctx.strokeStyle = COLORS.S; ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (L.horizontal) { ctx.moveTo(x, y + pos * sz); ctx.lineTo(x + sz, y + pos * sz); }
+  else { ctx.moveTo(x + pos * sz, y); ctx.lineTo(x + pos * sz, y + sz); }
+  ctx.stroke(); ctx.restore();
+  ctx.fillStyle = "#9ca3af"; ctx.font = "500 11px Inter, sans-serif";
+  ctx.fillText(`Localizer · ${PLANE_NAMES[L.ref].toLowerCase()}`, x, y - 8);
+}
+
+function drawMRI(f, t) {
+  const ctx = fitCanvas(document.getElementById("mriCanvas"), 720, 420);
+  const st = track[cur], pred = eff(f), pc = COLORS[pred];
+  const { x: x0, y: y0, size } = VIEW;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 720, 420);
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, size, size); ctx.clip();
+  if (!drawSlice(ctx, plane, sliceShown, x0, y0, size, zoomShown, focus)) {
+    ctx.fillStyle = "#6b7280"; ctx.font = "500 13px Inter, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Loading MRI volume…", 360, 210); ctx.textAlign = "left";
+  }
+  ctx.restore();
+  ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, size - 1, size - 1);
+
+  // cursor mapped from the hand position inside the interaction zone
+  const cf = cursorFrac();
+  if (cf && (pred === "P" || pred === "S" || pred === "H")) {
+    const mx = x0 + cf[0] * size, my = y0 + cf[1] * size;
+    ctx.strokeStyle = pc; ctx.lineWidth = 2.5;
+    const pulse = pred === "P" ? 3 * Math.sin(t / 180) : 0;
+    ctx.beginPath(); ctx.arc(mx, my, 16 + pulse, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = pc; ctx.beginPath(); ctx.arc(mx, my, 3.5, 0, Math.PI * 2); ctx.fill();
+    if (pred === "H") {   // zoom crosshair
+      ctx.strokeStyle = alpha(COLORS.H, 0.7); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(mx - 28, my); ctx.lineTo(mx - 20, my); ctx.moveTo(mx + 20, my); ctx.lineTo(mx + 28, my);
+      ctx.moveTo(mx, my - 28); ctx.lineTo(mx, my - 20); ctx.moveTo(mx, my + 20); ctx.lineTo(mx, my + 28); ctx.stroke();
+    }
+  }
+  // swipe feedback: green flash + direction arrow + slice count
+  for (const e of effects) {
+    const k = clamp((t - e.t0) / 900, 0, 1);
+    ctx.strokeStyle = alpha(COLORS.S, 1 - k); ctx.lineWidth = 6; ctx.strokeRect(3, 3, 714, 414);
+    if (e.swipe) {
+      ctx.globalAlpha = 1 - k;
+      ctx.fillStyle = "rgba(5,150,105,0.92)"; rrect(ctx, 360 - 82, 360 - 4 * k * 10, 164, 34, 17); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "700 14px Inter, sans-serif"; ctx.textAlign = "center";
+      const mv = e.swipe.moved;
+      ctx.fillText(mv ? `${e.swipe.arrow}  ${mv > 0 ? "+" : ""}${mv} slices` : `${e.swipe.arrow}  end of scan`, 360, 382 - 4 * k * 10);
+      ctx.textAlign = "left"; ctx.globalAlpha = 1;
+    }
+  }
+
+  // top-left: current action
+  ctx.font = "600 13px Inter, sans-serif";
+  const label = blocked(f) ? "Stroke blocked by safety gate · hover only" : `${NAMES[pred]} · ${ACTIONS[pred].split(": ")[0]}`;
+  rrect(ctx, 14, 14, ctx.measureText(label).width + 44, 32, 8); ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.fill();
+  ctx.fillStyle = pc; ctx.beginPath(); ctx.arc(30, 30, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#101828"; ctx.fillText(label, 42, 35);
+
+  // bottom-left: scan information
+  const m = atlas.meta, n = clamp(Math.round(sliceShown), 0, N_SLICES - 1);
+  const mm = m ? m.planes[plane].mm[n] : 0;
+  ctx.fillStyle = "#e5e7eb"; ctx.font = "600 13px Inter, sans-serif";
+  ctx.fillText(`${PLANE_NAMES[plane]} T1`, 16, 334);
+  ctx.fillStyle = "#9ca3af"; ctx.font = "500 12px Inter, sans-serif";
+  ctx.fillText(`${PLANE_AXIS[plane]} = ${mm > 0 ? "+" : ""}${mm} mm`, 16, 354);
+  ctx.fillText(`Slice ${n + 1} / ${N_SLICES}`, 16, 372);
+  ctx.fillText(`Zoom ${zoomShown.toFixed(2)}×`, 16, 390);
+  ctx.fillStyle = "#6b7280"; ctx.font = "500 10px Inter, sans-serif";
+  ctx.fillText("Colin 27 · MNI", 16, 408);
+  // top-right: scan parameters, like a scanner console
+  ctx.textAlign = "right"; ctx.fillStyle = "#9ca3af"; ctx.font = "500 11px Inter, sans-serif";
+  ctx.fillText("T1-weighted · 1.0 mm isotropic", 706, 24);
+  ctx.fillText(cine ? "CINE ▶" : "Gesture control", 706, 40);
+  ctx.textAlign = "left";
+  // orientation markers (radiological convention)
+  ctx.fillStyle = "#9ca3af"; ctx.font = "600 12px Inter, sans-serif"; ctx.textAlign = "center";
+  const ori = plane === "sagittal" ? ["A", "P", "S", "I"] : plane === "coronal" ? ["R", "L", "S", "I"] : ["R", "L", "A", "P"];
+  ctx.fillText(ori[0], x0 + 12, y0 + size / 2 + 4); ctx.fillText(ori[1], x0 + size - 12, y0 + size / 2 + 4);
+  ctx.fillText(ori[2], x0 + size / 2, y0 + 18); ctx.fillText(ori[3], x0 + size / 2, y0 + size - 8);
+  ctx.textAlign = "left";
+
+  drawLocalizer(ctx, 582, 268, 124);
+}
+
+/* ---------- frame + UI ---------- */
+function showFrame(idx) {
+  if (!data) return;
+  const prev = cur;
+  cur = clamp(idx, 0, data.n_frames - 1);
+  const f = data.frames[cur], st = track[cur];
+  hand.r.target = st.rt; hand.r.curlT = CURL[st.phase]; hand.r.spreadT = SPREAD[st.phase];
+  hand.lTarget = st.lt;
+  const sequential = cur === prev + 1;
+  if (!sequential && cur !== prev) { trail = []; effects = []; }   // jumped: drop the old trail
+  if (st.stroke && sequential && hand.r.c) effects.push({ t0: performance.now(), x: hand.r.c[0], y: hand.r.c[1], swipe: st.swipe });
+  if (!sequential && !cine) sliceShown = st.slice;   // jumped: show the slice directly
+  if (hand.r.c && sequential) { trail.push({ x: hand.r.c[0], y: hand.r.c[1], c: COLORS[f.int_phase] }); if (trail.length > 26) trail.shift(); }
+
+  document.getElementById("fSlider").value = cur;
+  document.getElementById("tLabel").textContent = `${f.time_s.toFixed(2)} s · frame ${cur}`;
+  const pc = COLORS[f.int_phase];
+  document.getElementById("w3Phase").innerHTML = `<span class="dot" style="width:12px;height:12px;background:${pc}"></span><span style="color:${pc}">${NAMES[f.int_phase]}</span>` +
+    (blocked(f) ? ` <span class="pill warn">gated</span>` : "");
+  document.getElementById("phaseAction").textContent = actionOf(f);
+  const gt = document.getElementById("gtPhase");
+  if (f.ground_truth) {
+    const ok = f.ground_truth === f.int_phase;
+    gt.innerHTML = `Recorded: ${NAMES[f.ground_truth]} <span class="match ${ok ? "ok" : "no"}">${ok ? "✓ match" : "✗ mismatch"}</span>`;
+  } else gt.textContent = "Recorded: not labelled";
+  document.getElementById("basePhase").textContent = `Baseline: ${NAMES[f.baseline_phase]}`;
+  document.getElementById("viewerState").innerHTML = `<span class="dot" style="background:${COLORS[eff(f)]}"></span>${actionOf(f).split(": ")[0]}`;
+  document.querySelectorAll(".ev").forEach(el => el.classList.toggle("now", Math.abs(parseInt(el.dataset.f) - cur) <= 3));
+  document.getElementById("handBadge").innerHTML = `<span class="dot" style="background:${COLORS[st.phase]}"></span>${NAMES[st.phase]}`;
+
+  let html = "";
+  for (const code of ["S", "P", "H", "R", "D"]) {
+    const p = f.int_probs[code] * 100;
+    html += `<div class="prob-row"><div class="top"><span>${NAMES[code]}</span><strong>${p.toFixed(1)}%</strong></div><div class="prob-track"><div class="prob-fill" style="width:${p}%;background:${COLORS[code]};"></div></div></div>`;
+  }
+  document.getElementById("probBars").innerHTML = html;
+  if (chart) chart.update("none");
+}
+
+function loop(t) {
+  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  if (data) {
+    if (playing) {
+      acc += dt * 30 * parseFloat(document.getElementById("speedSel").value);
+      while (acc >= 1) { acc -= 1; showFrame((cur + 1) % data.n_frames); }
+    }
+    const k = 1 - Math.exp(-dt * 9);
+    const r = hand.r;
+    r.t[0] += (r.target[0] - r.t[0]) * k; r.t[1] += (r.target[1] - r.t[1]) * k;
+    r.curl += (r.curlT - r.curl) * k; r.spread += (r.spreadT - r.spread) * k;
+    hand.l[0] += (hand.lTarget[0] - hand.l[0]) * k; hand.l[1] += (hand.lTarget[1] - hand.l[1]) * k;
+    zoomShown += (track[cur].zoom - zoomShown) * (1 - Math.exp(-dt * 6));
+    if (cine) {   // continuous sweep, bottom to top and back, ~22 slices per second
+      cinePos += cineDir * dt * 22;
+      if (cinePos >= N_SLICES - 1) { cinePos = N_SLICES - 1; cineDir = -1; }
+      if (cinePos <= 0) { cinePos = 0; cineDir = 1; }
+      sliceShown = cinePos;
+    } else {
+      // scroll to the gesture's slice at a scan-video pace (max ~45 slices per second)
+      const d = track[cur].slice - sliceShown;
+      sliceShown += Math.sign(d) * Math.min(Math.abs(d), Math.max(Math.abs(d) * dt * 5, dt * 45 * Math.min(1, Math.abs(d) / 6)));
+    }
+    // zoom and pan follow the hand: during Hold / Preparation the view centres on where the hand points
+    const ph = eff(data.frames[cur]), cf = cursorFrac();
+    const ft = cf && (ph === "H" || ph === "P" || ph === "S") ? [0.5 + (cf[0] - 0.5) * 0.9, 0.5 + (cf[1] - 0.5) * 0.9] : [0.5, 0.5];
+    const kf = 1 - Math.exp(-dt * 3);
+    focus[0] += (ft[0] - focus[0]) * kf; focus[1] += (ft[1] - focus[1]) * kf;
+    const f = data.frames[cur];
+    drawScene(f, t); drawMRI(f, t);
+  }
+  requestAnimationFrame(loop);
+}
+
+function stepFrame(d) { pause(); showFrame(cur + d); }
+function pause() { playing = false; document.getElementById("playBtn").innerHTML = ICON_PLAY; }
+function togglePlay() {
+  if (playing) { pause(); return; }
+  playing = true; acc = 0; document.getElementById("playBtn").innerHTML = ICON_PAUSE;
+  document.getElementById("playBtn").classList.remove("pulse");
+}
+
+/* ---------- stats + events ---------- */
+// one click per stroke: a click needs >10 frames (1/3 s) since the previous clicking frame
+function clickEvents(isClick) {
+  const ev = []; let last = -99;
+  data.frames.forEach((f, i) => { if (isClick(f)) { if (i - last > 10) ev.push(i); last = i; } });
+  return ev;
+}
+
+function computeStats() {
+  let c = 0, bc = 0, fc = 0, bfc = 0, labelled = 0, nonS = 0, rescued = 0;
+  for (const f of data.frames) {
+    if (!f.ground_truth) continue;
+    labelled++;
+    if (f.int_phase === f.ground_truth) c++;
+    if (f.baseline_phase === f.ground_truth) bc++;
+    if (f.ground_truth !== "S") {
+      nonS++;
+      const kc = eff(f) === "S", bcl = f.baseline_phase === "S";
+      if (kc) fc++;
+      if (bcl) { bfc++; if (!kc) rescued++; }
+    }
+  }
+  const pct = (v, n) => n ? (v / n * 100).toFixed(1) + "%" : "0%";
+  const L = labelled > 0;
+  document.getElementById("w3Acc").textContent = L ? pct(c, labelled) : "-";
+  document.getElementById("baseAcc").textContent = L ? pct(bc, labelled) : "-";
+  document.getElementById("falseClicks").textContent = L ? pct(fc, nonS) : "-";
+  document.getElementById("baseFc").textContent = L ? "vs " + pct(bfc, nonS) : "";
+  document.getElementById("rescues").textContent = L ? rescued : "-";
+  document.getElementById("accHint").textContent = L ? "On this session" : "Session has no phase labels";
+  document.getElementById("fcHint").textContent = L ? `${fc} of ${nonS} non-stroke frames (baseline: ${bfc}) · τ = ${tau.toFixed(2)}` : "Session has no phase labels";
+  document.getElementById("rescueHint").textContent = L ? `Frames where the baseline would click by mistake but KineGuard did not` : "Session has no phase labels";
+  document.getElementById("sessionMeta").dataset.model = data.stage_label;
+  buildEvents();
+}
+
+function buildEvents() {
+  const kg = clickEvents(f => eff(f) === "S");
+  const base = clickEvents(f => f.baseline_phase === "S");
+  const items = [];
+  for (const i of kg) {
+    const gt = data.frames[i].ground_truth;
+    items.push({ i, kind: gt && gt !== "S" ? "bad" : "ok", text: gt && gt !== "S" ? `KineGuard click during ${NAMES[gt]} (false click)` : `KineGuard click · swipe ${track[i].swipe ? track[i].swipe.word + " " + track[i].swipe.arrow + " " + (track[i].swipe.moved > 0 ? "+" : "") + track[i].swipe.moved + " slices" : ""}${gt ? " · real stroke" : ""}` });
+  }
+  for (const i of base) {
+    const gt = data.frames[i].ground_truth;
+    if (!gt || gt === "S") continue;
+    const kgNear = kg.some(k => Math.abs(k - i) <= 6);
+    if (!kgNear) items.push({ i, kind: "rescue", text: `Baseline would click during ${NAMES[gt]} · KineGuard ignored it` });
+  }
+  let lastB = -99;
+  data.frames.forEach((f, i) => { if (blocked(f)) { if (i - lastB > 10) items.push({ i, kind: "gate", text: `Uncertain stroke (${(f.int_probs.S * 100).toFixed(0)}%) blocked by the gate` }); lastB = i; } });
+  items.sort((a, b) => a.i - b.i);
+  const LBL = { ok: "Click", bad: "False click", rescue: "Rescue", gate: "Gated" };
+  document.getElementById("events").innerHTML = items.length ? items.map(e =>
+    `<button class="ev ${e.kind}" data-f="${e.i}" onclick="pause(); showFrame(${e.i})"><span class="t">${data.frames[e.i].time_s.toFixed(2)} s</span><span class="tag">${LBL[e.kind]}</span><span>${e.text}</span></button>`).join("")
+    : `<p class="subtle">No clicks in this session.</p>`;
+  document.getElementById("evCount").textContent = `${kg.length} KineGuard clicks · ${base.length} baseline clicks`;
+}
+
+function setTau(v) {
+  tau = v;
+  document.getElementById("tauVal").textContent = v.toFixed(2);
+  if (!data) return;
+  precompute(); computeStats();
+  if (chart) { chart.data.datasets[2].data = data.frames.map(() => tau); }
+  showFrame(cur);
+  renderWhatIf();
+}
+document.getElementById("tauSlider").addEventListener("input", e => setTau(parseFloat(e.target.value)));
+
+const phasePlugin = {
+  id: "phases",
+  beforeDatasetsDraw(c) {
+    const { ctx, chartArea: a, scales: { x } } = c;
+    const w = x.getPixelForValue(1) - x.getPixelForValue(0);
+    ctx.save();
+    data.frames.forEach((f, i) => {
+      const px = x.getPixelForValue(i) - w / 2;
+      ctx.fillStyle = alpha(COLORS[eff(f)], 0.13); ctx.fillRect(px, a.top + 10, w + 0.5, a.bottom - a.top - 10);
+      if (f.ground_truth) { ctx.fillStyle = COLORS[f.ground_truth]; ctx.fillRect(px, a.top, w + 0.5, 6); }
+    });
+    ctx.restore();
+  },
+  afterDatasetsDraw(c) {
+    const x = c.scales.x.getPixelForValue(cur), { top, bottom } = c.chartArea, ctx = c.ctx;
+    ctx.save(); ctx.strokeStyle = "#101828"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.restore();
+  }
+};
+
+function buildChart() {
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById("speedChart").getContext("2d"), {
+    type: "line",
+    data: {
+      labels: data.frames.map(f => f.time_s.toFixed(1) + " s"),
+      datasets: [
+        { data: data.frames.map(f => f.rh_speed), borderColor: "#101828", borderWidth: 1.4, pointRadius: 0, tension: 0.25, yAxisID: "y" },
+        { data: data.frames.map(f => f.int_probs.S), borderColor: COLORS.S, borderWidth: 1.4, pointRadius: 0, tension: 0.25, yAxisID: "y2" },
+        { data: data.frames.map(() => tau), borderColor: alpha(COLORS.S, 0.8), borderDash: [5, 4], borderWidth: 1, pointRadius: 0, yAxisID: "y2" }
+      ]
+    },
+    plugins: [phasePlugin],
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: "index", intersect: false },
+      onClick: (e, el, c) => { const p = c.getElementsAtEventForMode(e, "index", { intersect: false }, true); if (p.length) { pause(); showFrame(p[0].index); } },
+      scales: {
+        x: { ticks: { color: "#8a94a6", maxTicksLimit: 7 }, grid: { display: false } },
+        y: { ticks: { color: "#8a94a6", maxTicksLimit: 5 }, grid: { color: "#eef0f3" }, title: { display: true, text: "Hand speed", color: "#8a94a6" } },
+        y2: { position: "right", min: 0, max: 1, ticks: { color: COLORS.S, maxTicksLimit: 3, callback: v => (v * 100) + "%" }, grid: { display: false } }
+      },
+      plugins: { legend: { display: false }, tooltip: { filter: i => i.datasetIndex < 2, callbacks: { label: ctx => ctx.datasetIndex === 0 ? `Speed ${ctx.parsed.y.toFixed(4)} · ${NAMES[data.frames[ctx.dataIndex].int_phase]}` : `P(Stroke) ${(ctx.parsed.y * 100).toFixed(1)}%` } } }
+    }
+  });
+}
+
+/* ---------- sessions ---------- */
+function loadData(d, label) {
+  pause();
+  data = d; cur = 0; trail = []; effects = [];
+  precompute();
+  const st = track[0];
+  hand.r = { t: [...st.rt], target: [...st.rt], curl: CURL[st.phase], curlT: CURL[st.phase], spread: SPREAD[st.phase], spreadT: SPREAD[st.phase], c: null };
+  hand.l = [...st.lt]; hand.lTarget = [...st.lt];
+  zoomShown = st.zoom; sliceShown = st.slice; focus = [0.5, 0.5];
+  document.getElementById("fSlider").max = data.n_frames - 1;
+  document.getElementById("sessionMeta").innerHTML = `${label} · ${data.n_frames} frames · ${(data.n_frames / 30).toFixed(1)} s at 30 Hz <span class="pill model">${data.stage_label}</span>`;
+  computeStats(); buildChart(); showFrame(0);
+}
+
+function setError(msg) {
+  const m = document.getElementById("sessionMeta");
+  m.innerHTML = `<span class="status-error">${msg}</span>`;
+}
+
+async function inferFile(file, label) {
+  const txt = document.getElementById("uploadText");
+  txt.textContent = "Analysing…";
+  try {
+    const fd = new FormData(); fd.append("file", file);
+    const res = await fetch("/api/infer_csv", { method: "POST", body: fd });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    loadData(body, label);
+    return body;
+  } catch (e) {
+    setError(e.message || "Could not read that file.");
+  }
+  txt.textContent = "Upload CSV";
+}
+
+const uploads = {};
+async function selectSession(v) {
+  if (uploads[v]) { loadData(uploads[v], v.slice(7)); return; }
+  if (SESSION_LABELS[v]) {
+    document.getElementById("sessionMeta").textContent = "Analysing session…";
+    const res = await fetch(`/api/session/${v}`);
+    loadData(await res.json(), SESSION_LABELS[v]);
+    return;
+  }
+  const blob = await (await fetch(SAMPLE_URL.replace("__N__", encodeURIComponent(v)))).blob();
+  await inferFile(new File([blob], v), v);
+}
+
+async function uploadCSV(inp) {
+  if (!inp.files.length) return;
+  const file = inp.files[0];
+  const sel = document.getElementById("sessionSelect");
+  let opt = [...sel.options].find(o => o.value === "upload:" + file.name);
+  if (!opt) { opt = new Option(file.name, "upload:" + file.name); sel.add(opt); }
+  const body = await inferFile(file, file.name);
+  if (body) { uploads[opt.value] = body; sel.value = opt.value; }
+  else if (!uploads[opt.value]) opt.remove();
+  inp.value = "";
+}
+
+// return keyboard control to the player after using a drop-down
+for (const id of ["speedSel", "sessionSelect"]) document.getElementById(id).addEventListener("change", e => e.target.blur());
+
+document.addEventListener("keydown", e => {
+  if (!data) return;
+  const t = e.target;
+  if (t.tagName === "SELECT") return;
+  if (t.tagName === "INPUT" && t.type !== "range") return;
+  if (t.type === "range" && e.code !== "Space") return;   // slider keeps its own arrow keys
+  if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+  if (e.code === "ArrowLeft") { e.preventDefault(); stepFrame(-1); }
+  if (e.code === "ArrowRight") { e.preventDefault(); stepFrame(1); }
+});
+
+/* ---------- plane switch ---------- */
+function setPlane(p) {
+  plane = p;
+  document.querySelectorAll("#planeSeg button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+  if (data) { sliceShown = track[cur].slice; }
+}
+document.querySelectorAll("#planeSeg button").forEach(b => b.addEventListener("click", () => { setPlane(b.dataset.p); b.blur(); }));
+document.getElementById("cineBtn").addEventListener("click", e => {
+  cine = !cine; cinePos = sliceShown; cineDir = 1;
+  e.currentTarget.classList.toggle("on", cine); e.currentTarget.setAttribute("aria-pressed", cine); e.currentTarget.blur();
+});
+
+/* ---------- what-if ---------- */
+let wiProbs = null, wiBase = null, wiTimer = null;
+const WI = ["Speed", "History", "Burst"];
+function renderWhatIf() {
+  if (!wiProbs) return;
+  const top = Object.entries(wiProbs).sort((a, b) => b[1] - a[1])[0][0];
+  const click = top === "S" && wiProbs.S >= tau, gated = top === "S" && !click;
+  const res = document.getElementById("wiResult");
+  res.className = "wi-result " + (click ? "ok" : gated ? "gate" : "none");
+  res.innerHTML = click ? `<strong>Click.</strong> Stroke at ${(wiProbs.S * 100).toFixed(0)}% ≥ τ ${tau.toFixed(2)}`
+    : gated ? `<strong>Blocked.</strong> Stroke at only ${(wiProbs.S * 100).toFixed(0)}% < τ ${tau.toFixed(2)}, hover feedback instead`
+    : `<strong>No click.</strong> Looks like ${NAMES[top]} (${(wiProbs[top] * 100).toFixed(0)}%)`;
+  res.innerHTML += `<span class="subtle"> · baseline says ${NAMES[wiBase]}${wiBase === "S" ? " (click)" : ""}</span>`;
+  document.getElementById("wiBars").innerHTML = ["S", "P", "H", "R", "D"].map(c => {
+    const p = wiProbs[c] * 100;
+    return `<div class="prob-row"><div class="top"><span>${NAMES[c]}</span><strong>${p.toFixed(1)}%</strong></div><div class="prob-track"><div class="prob-fill" style="width:${p}%;background:${COLORS[c]};"></div></div></div>`;
+  }).join("");
+}
+async function runWhatIf() {
+  const body = {};
+  for (const k of WI) {
+    const v = parseFloat(document.getElementById("wi" + k).value);
+    body[k.toLowerCase()] = v;
+    document.getElementById(`wi${k}V`).textContent = v.toFixed(1) + "×";
+  }
+  try {
+    const r = await (await fetch("/api/whatif", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    wiProbs = r.probs; wiBase = r.baseline_phase; renderWhatIf();
+  } catch (e) { document.getElementById("wiResult").textContent = "Could not reach the model."; }
+}
+function resetWhatIf() { for (const k of WI) document.getElementById("wi" + k).value = 1; runWhatIf(); }
+for (const k of WI) document.getElementById("wi" + k).addEventListener("input", () => { clearTimeout(wiTimer); wiTimer = setTimeout(runWhatIf, 120); });
+
+document.getElementById("playBtn").innerHTML = ICON_PLAY;
+document.getElementById("playBtn").classList.add("pulse");
+// close the sample menu when clicking elsewhere
+document.addEventListener("click", e => { document.querySelectorAll("details.menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }); });
+selectSession(document.getElementById("sessionSelect").value);
+runWhatIf();
+requestAnimationFrame(loop);
+</script>
+{% endblock %}

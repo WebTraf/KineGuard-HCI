@@ -1,0 +1,454 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{xurl}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage[font={small},labelfont={bf},margin=0.15in]{caption}
+\usepackage{hyperref}
+
+\definecolor{headnavy}{HTML}{1B365D}
+\definecolor{subblue}{HTML}{1E4E8C}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=black,
+    pdftitle={KineGuard: Preventing Accidental Clicks (Midas Touch) in Touchless 3D Gesture Interfaces - Revised},
+    pdfauthor={Nitai Dasa Agrawal (24MCCE02)}
+}
+
+\titleformat{\section}{\large\bfseries\color{headnavy}}{\thesection.}{0.55em}{}
+\titleformat{name=\section,numberless}{\large\bfseries\color{headnavy}}{}{0pt}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{subblue}}{\thesubsection}{0.55em}{}
+\pagestyle{plain}
+
+\setlength{\parskip}{0.48em}
+\setlength{\parindent}{0pt}
+\color{black}
+
+\begin{document}
+
+\begin{center}
+    {\Large\bfseries\color{headnavy} KineGuard: Preventing Accidental Clicks (``Midas Touch'') in Touchless 3D Gesture Interfaces}\\[0.6em]
+    {\normalsize Nitai Dasa Agrawal}\\
+    {\small Roll No: 24MCCE02 \quad|\quad Human-Computer Interaction (HCI) Research Term Paper}
+\end{center}
+
+\vspace{0.25em}
+
+\section*{Abstract}
+
+Touchless gesture interfaces matter greatly in sterile clinical work. During surgery, clinicians inspect 3D MRI and CT volumes on nearby displays. Touching a mouse or keyboard breaks glove sterility. Surgeons must then re-scrub or pass slow verbal orders to an assistant. Depth cameras like Microsoft Kinect offer a practical fix. They let doctors browse medical scans in mid-air without physical contact. Motor-impaired users gain similar autonomy when operating assistive home and mobility tools.
+
+Still, touchless systems face a stubborn usability failure. Free-hand sensors lack a physical click button. Every hand movement stays visible to the camera at all times. Conventional classifiers therefore suffer from the classic Midas Touch problem. They mistake routine hand lifting (Preparation) or lowering (Retraction) for an intentional command (Stroke). One accidental click can scroll past a lesion mid-procedure. On the public UCI 3D Kinect Gesture Phase Segmentation dataset ($N = 9,873$ frames at $30\text{ Hz}$), this weakness is stark. The published single-layer Multilayer Perceptron (MLP) reaches only 56.10\% five-phase accuracy. Worse, it fires false clicks on 16.17\% of non-Stroke frames.
+
+To fix this failure, I designed, built, and tested KineGuard. KineGuard is a real-time touchless system grounded in three Human-Computer Interaction (HCI) principles. First, I structured classification around Kendon's five-phase gesture model: Rest, Preparation, Stroke, Hold, and Retraction. Only a verified Stroke fires a click. Preparation drives a safe hover cue, while Hold locks continuous controls such as zoom. Second, I replaced single-frame guessing with causal short-term motion memory. I engineered rotation-free 3D hand speeds, expanding the 32 raw Kinect inputs to 42 spatial features. Next, I added strictly causal rolling windows at 100~ms, 233~ms, and 500~ms plus frame-to-frame speed changes. Those windows match human perceptual-motor reaction timescales. They expand each frame to 207 features with zero future leakage. Third, I paired a four-model soft-voting ensemble with a confidence safety gate ($\tau = 0.55$). When Stroke confidence stays below $\tau$, KineGuard blocks the click and holds a safe standby state.
+
+I executed all training, ablation runs, and error audits on 7,898 training frames and 1,975 held-out test frames. Under the published random 80/20 split, KineGuard lifts five-phase accuracy from 56.10\% to 92.00\%. That is a gain of 35.90 percentage points. Macro-$F_1$ climbs from 49.78\% to 91.00\%, while ROC-AUC reaches 99.18\%. Most importantly for surgical safety, the Midas-Touch False Command Rate drops from 16.17\% to 3.03\% before gating. With the safety gate set to $\tau = 0.55$, false clicks fall to 0.94\%. That cuts accidental clicks by 94.2\% while keeping 87.8\% of true Strokes at 97.6\% precision. Hold $F_1$ jumps from 31.51\% to 90.03\%, ending static Hold versus Rest confusion. On a standard CPU, inference takes 0.079~ms per frame, under 0.3\% of the 33.3~ms budget at 30~Hz.
+
+I also ran a stricter contiguous-episode test holding out complete 100-frame blocks. On those unseen episodes, a three-model smoothed KineGuard ensemble reaches 60.47\% accuracy and 51.28\% Macro-$F_1$. The baseline MLP scores 50.58\% accuracy and 42.37\% Macro-$F_1$. Finally, I built an interactive Flask web platform to test KineGuard in a realistic workflow. Users replay 30~Hz recordings, upload CSV files, and adjust $\tau$ live. They also browse a real MNI Colin~27 T1 brain MRI across 128 slices in three views. This paper presents the background literature, benchmark design, methodology, results, platform, and future scope.
+
+\clearpage
+
+\section{Introduction}
+
+Surgeons routinely inspect 3D MRI and CT scans during live operations. Standard input devices create an immediate clinical hazard there. Touching a mouse or keyboard contaminates sterile gloves \cite{ohara2014,gallo2011}. Clinicians must then re-scrub or relay verbal instructions to a nearby assistant. A 3D depth camera like Microsoft Kinect removes physical contact from the room \cite{shotton2011}. Doctors can sweep through slices or adjust views in mid-air. The same touchless approach also helps motor-impaired users operate smart-home and wheelchair controls \cite{dipietro2008}.
+
+Human hand gestures are not static poses. They unfold over time as ordered motor episodes. Kendon's gesture theory defines five phases for natural mid-air motion \cite{kendon2004}.
+\begin{enumerate}[leftmargin=1.8em,itemsep=0.18em]
+    \item \textbf{Rest or Dormant ($\mathrm{D}$):} Hands stay relaxed at the user's side. The interface remains locked and quiet.
+    \item \textbf{Preparation ($\mathrm{P}$):} The user lifts a hand into the sensor zone. Guided by pre-attentive hover affordance, the screen shows a gentle cue without clicking.
+    \item \textbf{Stroke ($\mathrm{S}$):} The user makes the deliberate command motion, such as swiping an MRI slice. Only this phase should trigger a click.
+    \item \textbf{Hold ($\mathrm{H}$):} The user pauses the hand mid-air to lock a continuous control, such as zoom or contrast.
+    \item \textbf{Retraction ($\mathrm{R}$):} The user lowers the hand back to rest. The interface must ignore this return path completely.
+\end{enumerate}
+
+Single-frame classifiers fail on this five-phase sequence. They inspect only one 33.3~ms camera frame at a time. That narrow snapshot creates two severe ambiguities. First, a hand moving at $0.4\text{ m/s}$ looks nearly identical whether it accelerates into a Stroke or slows down during Retraction. Second, a hand paused mid-air during Hold has near-zero speed, just like a hand at Rest. Without short-term motion memory, single-frame models guess poorly and fire frequent accidental clicks.
+
+To close this gap, I executed five concrete tasks in this project.
+\begin{enumerate}[leftmargin=1.8em,itemsep=0.18em]
+    \item \textbf{Rotation-Free Kinematic Features:} I combined raw $(x, y, z)$ velocities into orientation-free 3D hand speeds, kinetic energy, and hand dominance ratios. This expanded each frame from 32 to 42 spatial variables.
+    \item \textbf{Causal Sliding-Window Memory:} I coded strictly causal rolling windows over 100~ms, 233~ms, and 500~ms horizons plus frame-to-frame speed differentials. This lifted the feature set from 42 to 207 variables with zero future leakage.
+    \item \textbf{Hybrid Ensemble and Safety Gate:} I trained a four-model soft-voting ensemble and added a Confidence Safety Gate ($\tau = 0.55$). This router turns class probabilities into safe clinical UI states.
+    \item \textbf{Interactive Clinical Web Platform:} I built a standalone Flask web application with SQLite login and live 3D Brain MRI control. It also includes demo recordings, CSV inference, and evaluation dashboards.
+    \item \textbf{Empirical Evaluation and Paper:} I executed all baseline runs, ablation tests, and stricter contiguous-episode evaluations. I then documented the full study here.
+\end{enumerate}
+
+\section{Current Papers and Benchmarks}
+
+My research builds on five lines of current HCI literature and one public 3D gesture benchmark. Reviewing these papers clarified both the interaction problem and the evaluation bar I needed to clear.
+
+\subsection{Current Papers in Touchless HCI and Gesture Theory}
+
+\begin{itemize}[leftmargin=1.6em,itemsep=0.2em]
+    \item \textbf{The Midas Touch Problem (Jacob, 1990 \cite{jacob1990}; Baudel \& Beaudouin-Lafon, 1993 \cite{baudel1993}):} Jacob first named the Midas Touch problem in eye-gaze tracking. When a sensor stays always on, ordinary human motion fires unintended clicks. Baudel and Beaudouin-Lafon extended this lesson to free-hand presentation control in \textit{Charade}. Their work proved that raw motion triggers fail without clear engagement boundaries.
+    \item \textbf{Biomechanical Gesture Structure (Kendon, 2004 \cite{kendon2004}):} Kendon established that communicative hand gestures follow ordered temporal phases: Rest, Preparation, Stroke, Hold, and Retraction. Separating a purposeful Stroke from Preparation and Retraction requires temporal context rather than static pose matching.
+    \item \textbf{Human Perceptual-Motor Timescales (Card, Moran, \& Newell, 1983 \cite{card1983}):} Cognitive engineering studies place human visual-motor reaction cycles near 200 to 250~ms. Brief motor bursts occur near 100~ms, while sustained posture checks span roughly 500~ms. I used these classic HCI timescales directly to size my rolling memory windows.
+    \item \textbf{Touchless Surgical Interfaces (Gallo et al., 2011 \cite{gallo2011}; O'Hara et al., 2014 \cite{ohara2014}):} Operating-room field studies showed that Kinect-based medical browsers preserve sterility well. Yet both papers flagged a major usability flaw. False triggers during routine hand repositioning raised surgeon cognitive load and caused real frustration.
+    \item \textbf{Depth Sensing and Assistive Interaction (Shotton et al., 2011 \cite{shotton2011}; Dipietro et al., 2008 \cite{dipietro2008}):} Real-time skeletal tracking from depth maps removed the need for fragile sensor gloves. Still, markerless 3D sensing shifts noise filtering and intent detection onto the recognition model.
+\end{itemize}
+
+\subsection{Benchmark Dataset and Evaluation Protocol}
+
+To keep my comparisons fair, I downloaded the public \textbf{UCI 3D Kinect Gesture Phase Segmentation Dataset}. It is hosted at the UCI Machine Learning Repository (\url{https://archive.ics.uci.edu/dataset/302/gesture+phase+segmentation}, DOI: \url{https://doi.org/10.24432/C5Z32C}). I fetched the processed benchmark directly from OpenML (ID 4538, \url{https://www.openml.org/d/4538}). Madeo, Lima, and Peres released this benchmark and tested single-frame SVMs and MLPs on 32 raw features \cite{madeo2013,madeo2016}. Because those models view each frame alone, accuracy stalls near 56.10\% and false commands stay high.
+
+The dataset provides \textbf{9,873 labeled frames} recorded at \textbf{30~Hz} across all five Kendon phases:
+\begin{itemize}[leftmargin=1.6em,itemsep=0.14em]
+    \item Stroke ($\mathrm{S}$): 2,950 frames.
+    \item Rest / Dormant ($\mathrm{D}$): 2,741 frames.
+    \item Preparation ($\mathrm{P}$): 2,097 frames.
+    \item Retraction ($\mathrm{R}$): 1,087 frames.
+    \item Hold ($\mathrm{H}$): 998 frames.
+\end{itemize}
+
+Each raw frame holds \textbf{32 kinematic measurements}. They capture $(x, y, z)$ velocities and $(x, y, z)$ accelerations for four joints: left hand, right hand, left wrist, and right wrist. They also report scalar speed and scalar acceleration for each joint.
+
+I matched the published benchmark split of 80\% / 20\%, yielding \textbf{7,898 training frames} and \textbf{1,975 held-out test frames}. Beyond accuracy, Macro-$F_1$, and ROC-AUC, I tracked an HCI safety metric: the \textbf{Midas-Touch False Command Rate (FCR)}. FCR measures the share of non-Stroke frames ($\mathrm{D}, \mathrm{P}, \mathrm{H}, \mathrm{R}$) mistakenly predicted as an active Stroke ($\mathrm{S}$). Lower FCR directly means fewer accidental clicks in practice.
+
+\section{System Architecture and Methodology}
+
+I designed KineGuard so that sensing stays cleanly separate from interface control. Figure~\ref{fig:arch} shows the four-layer pipeline I built.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{../figures/fig1_architecture_pipeline.pdf}
+    \caption{Fundamental Architecture of KineGuard. Raw 30~Hz 3D Kinect features ($\mathbb{R}^{32}$) pass through Stage~1 Spatial 3D Speeds ($\mathbb{R}^{42}$), Stage~2 Multi-Scale Sliding-Window Memory ($\mathbb{R}^{207}$), a 4-model Hybrid Ensemble, and Stage~3 Confidence Safety Gating ($\tau$) before controlling the Surgical MRI Viewer.}
+    \label{fig:arch}
+\end{figure}
+
+Data flows through four clear layers. Layer 1 ingests raw 30~Hz 3D skeletal telemetry. Layer 2 extracts spatial and causal temporal features. Layer 3 estimates calibrated five-class probabilities. Layer 4 applies an HCI safety router that fires a click only when $P(\mathrm{Stroke}) \ge \tau$. Below, I explain the three steps I executed.
+
+\subsection{Step 1: Rotation-Independent 3D Hand Speeds ($32 \rightarrow 42$ Features)}
+
+Raw $(v_x, v_y, v_z)$ velocity values shift whenever a surgeon turns toward a screen. That axis dependence hurts reliability in an operating room. I fixed this by merging the three axes into rotation-free 3D speeds for each hand and wrist. I also computed total two-hand kinetic energy:
+\begin{equation}
+    v(t) = \sqrt{v_x(t)^2 + v_y(t)^2 + v_z(t)^2}, \qquad
+    E_{\mathrm{total}}(t) = v_{\mathrm{LH}}(t)^2 + v_{\mathrm{RH}}(t)^2 + v_{\mathrm{LW}}(t)^2 + v_{\mathrm{RW}}(t)^2
+    \label{eq:speed}
+\end{equation}
+Next, I added 3D acceleration magnitudes for both hands, a left-right dominance ratio, and hand-to-wrist speed ratios. These ten descriptors expand the input space from 32 to 42 spatial features.
+
+\subsection{Step 2: Causal Short-Term Memory via Sliding Windows ($42 \rightarrow 207$ Features)}
+
+One isolated frame cannot tell whether a motion just started or just stopped. Guided by human perceptual-motor timescales \cite{card1983}, I added three strictly causal look-back windows at 30~Hz.
+\begin{itemize}[leftmargin=1.6em,itemsep=0.18em]
+    \item \textbf{100~ms micro-window ($w = 3$ frames):} Captures sharp motion bursts right as a Stroke begins.
+    \item \textbf{233~ms meso-window ($w = 7$ frames):} Matches the human visual-motor reaction time ($\approx 0.23\text{ s}$).
+    \item \textbf{500~ms macro-window ($w = 15$ frames):} Tracks recent motion history. This separates Hold (recent motion before a pause) from Rest (stillness for half a second).
+\end{itemize}
+
+For each window size $w \in \{3, 7, 15\}$, I computed the causal rolling mean $\mu_w(t)$, spread, and range. I also calculated the frame-to-frame speed change $\Delta v(t)$:
+\begin{equation}
+    \mu_w(t) = \frac{1}{w} \sum_{i=0}^{w-1} z(t - i), \qquad
+    \Delta v(t) = v(t) - v(t - 1)
+    \label{eq:window}
+\end{equation}
+The sign of $\Delta v(t)$ gives a strong physical cue. When $\Delta v > 0$, the hand accelerates into Preparation or Stroke. When $\Delta v < 0$, the hand slows down into Retraction. Every summary uses past and current frames only, ensuring zero future leakage. Together, these features expand each frame to 207 dimensions.
+
+\subsection{Step 3: Hybrid Ensemble and Confidence Safety Gate ($\tau$)}
+
+No single model handles sharp kinematic thresholds and smooth motion patterns equally well. I therefore built a four-model hybrid ensemble. It combines Extra-Trees, Histogram Gradient Boosting, Random Forest, and a two-layer MLP neural network using weighted soft voting.
+
+Finally, I added an HCI error-prevention layer called the \textbf{Confidence Safety Gate}. It compares Stroke probability against a configurable threshold $\tau$ (default $\tau = 0.55$):
+\begin{equation}
+    \text{Action}(t) =
+    \begin{cases}
+        \textbf{Execute Click (Stroke)}, & \text{if } P(\mathrm{Stroke} \mid t) \ge \tau \\
+        \textbf{Safe Hover / Standby}, & \text{otherwise (Uncertain Stroke Blocked).}
+    \end{cases}
+    \label{eq:gate}
+\end{equation}
+Uncertain frames never fire a surgical command. Instead, the interface stays safely in hover or standby mode with calm visual feedback.
+
+\section{Experimental Results and Clinical Platform}
+
+I tested KineGuard against four single-frame baselines and my Week-3 spatial milestone on the 1,975 held-out frames. Table~\ref{tab:results} and Figure~\ref{fig:bars} present the full results.
+
+\begin{table}[H]
+    \centering
+    \caption{Model Comparison on Held-Out Test Frames ($N_{\mathrm{test}} = 1,975$). Adding 3D spatial features (Week-3 Milestone) lifts accuracy to 70.23\%. Adding multi-scale causal sliding windows lifts accuracy to 92.00\% and cuts Midas-Touch false clicks sharply.}
+    \label{tab:results}
+    \vspace{0.3em}
+    \resizebox{\textwidth}{!}{%
+    \begin{tabular}{llcccc}
+        \toprule
+        \textbf{Model} & \textbf{Features Used} & \textbf{Accuracy} & \textbf{Macro-$F_1$} & \textbf{ROC-AUC} & \textbf{Midas False Clicks ($\downarrow$)} \\
+        \midrule
+        Logistic Regression & 32 Raw & 46.89\% & 33.30\% & 76.16\% & 27.87\% \\
+        Shallow Random Forest & 32 Raw & 56.86\% & 45.61\% & 83.60\% & 26.86\% \\
+        Published MLP Baseline \cite{madeo2013} & 32 Raw & 56.10\% & 49.78\% & 81.17\% & 16.17\% \\
+        Histogram Gradient Boosting & 32 Raw & 67.85\% & 63.89\% & 89.61\% & 14.80\% \\
+        Week-3 Milestone (Spatial Only) & 42 Spatial & 70.23\% & 65.83\% & 91.26\% & 17.55\% \\
+        \textbf{KineGuard Final Model} & \textbf{207 Multi-Scale} & \textbf{92.00\%} & \textbf{91.00\%} & \textbf{99.18\%} & \textbf{3.03\% (0.94\%$^*$)} \\
+        \bottomrule
+        \multicolumn{6}{l}{\footnotesize $^*$With Confidence Safety Gate at $\tau = 0.55$, accidental Midas-Touch clicks drop to 0.94\%.}
+    \end{tabular}%
+    }
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{../figures/fig2_model_comparison_bars.pdf}
+    \caption{Accuracy, Macro-$F_1$, and ROC-AUC Across Models. Moving from single-frame raw features to multi-scale sliding-window features yields a $+35.90\%$ accuracy gain over the published baseline.}
+    \label{fig:bars}
+\end{figure}
+
+The pattern is unmistakable. Stronger single-frame learners push raw-feature accuracy up to 67.85\%. Adding rotation-free spatial features reaches 70.23\%, yet false clicks still sit at 17.55\%. The breakthrough comes from temporal memory. Feature-group importance confirms that the three sliding windows supply 73.29\% of total predictive weight. Specifically, the 500~ms window contributes 31.99\%, 233~ms adds 23.81\%, and 100~ms adds 17.49\%. That short-term memory drives accuracy to 92.00\% and raises Macro-$F_1$ from 49.78\% to 91.00\%.
+
+\subsection{Diagnostic Gains and Latency}
+
+Figures~\ref{fig:cm} and \ref{fig:pareto} break down how KineGuard fixes the baseline MLP's core failure modes.
+\begin{itemize}[leftmargin=1.6em,itemsep=0.18em]
+    \item \textbf{Resolving Hold versus Rest:} The baseline MLP misclassified 48.5\% of Hold frames as Rest because both have near-zero speed. With the 500~ms rolling window, Hold $F_1$ jumped from 31.51\% to 90.03\%.
+    \item \textbf{Stopping Preparation and Retraction False Clicks:} The baseline falsely fired Stroke clicks on 33.6\% of Retractions and 22.6\% of Preparations. Pairing speed changes ($\Delta v$) with the $\tau = 0.55$ gate dropped false clicks from 16.17\% down to 0.94\%. That cuts accidental triggers by 94.2\% while keeping 87.8\% of true Strokes at 97.6\% precision.
+    \item \textbf{Real-Time CPU Speed:} On a standard CPU, KineGuard processes one frame in 0.079~ms. That uses under 0.3\% of the 33.3~ms budget available at 30~Hz.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{../figures/fig4_confusion_matrices.pdf}
+    \caption{Confusion Matrices: Baseline MLP vs.\ KineGuard Final Model. Concentrated diagonal entries on the right confirm clean separation across all five gesture phases.}
+    \label{fig:cm}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{../figures/fig8_midas_touch_pareto.pdf}
+    \caption{Safety Gate ($\tau$) Trade-Off and Per-Phase $F_1$ Gains. Setting $\tau = 0.55$ cuts false surgical clicks to 0.94\% while maintaining 97.6\% Stroke precision.}
+    \label{fig:pareto}
+\end{figure}
+
+\subsection{Evaluation Note: A Stricter Contiguous-Episode Test}
+
+The primary benchmark above follows the random 80/20 frame split used in the published baseline \cite{madeo2013}. That setup enables a fair comparison, yet it is optimistic. Adjacent frames from one gesture look closely alike and can fall on both sides of a random split.
+
+To check unseen-episode generalization, I ran a stricter \textbf{contiguous-episode protocol}. I held out every fifth block of 100 consecutive frames so the model never saw any part of a test gesture. Under this harder test, a three-model KineGuard ensemble with 5-frame causal smoothing reached \textbf{60.47\% accuracy}. Its Macro-$F_1$ reached 51.28\% and ROC-AUC hit 84.25\%. The baseline MLP scored \textbf{50.58\% accuracy} and 42.37\% Macro-$F_1$. KineGuard still leads by nearly 10 percentage points, showing that its gains hold up. Even so, the drop from 92.00\% to 60.47\% shows that generalizing to unseen streams remains a major challenge.
+
+\subsection{KineGuard Interactive Clinical Web Application}
+
+A classifier alone does not demonstrate usability in context. I built \textbf{KineGuard}, a full-stack Flask web application running my final model beside the baseline MLP live.
+\begin{enumerate}[leftmargin=1.8em,itemsep=0.18em]
+    \item \textbf{Landing Page and Clinician Login:} Explains the five Kendon phases, pipeline stages, and headline results. Authentication uses an SQLite database, plus one-click demo sign-in for live presentations.
+    \item \textbf{Live Clinical Studio:} Users pick ready 30~Hz Kinect recordings (class demo, surgical MRI, or Midas-Touch stress test) or upload custom CSV files. A \textbf{Brain MRI Viewer} displays a real whole-head T1 scan from the MNI Colin~27 average brain \cite{holmes1998}. I downloaded the volume from the FieldTrip GitHub repository (\url{https://github.com/fieldtrip/fieldtrip/blob/master/template/anatomy/single_subj_T1_1mm.nii}). It offers 128 slices across axial, coronal, and sagittal views with a cross-hair localizer. Verified Strokes sweep slices along the swipe direction, while Hold zooms in where the hand points. An animated hand view, timeline, and event log track every click, blocked stroke, and Midas-Touch rescue. Each rescue marks a frame where the baseline falsely clicked but KineGuard held back.
+    \item \textbf{Interactive Safety Gate and What-If Sliders:} Users adjust $\tau$ live to observe the safety-versus-responsiveness trade-off. They can also reshape hand speed, recent movement, and acceleration burst on a recorded stroke to watch decisions change.
+    \item \textbf{Results Dashboard:} Displays interactive model comparisons, the $\tau$ Pareto curve, confusion matrices, per-phase $F_1$ scores, feature-group importance, and every paper figure.
+\end{enumerate}
+
+\section{Scope and Future Work}
+
+Good empirical work states its limits plainly. In this final section, I define the exact scope of what I built and outline the next steps needed for clinical use.
+
+\subsection{Operational Scope of the Current Study}
+
+My current KineGuard system targets offline and replay-based five-phase recognition on 30~Hz 3D skeletal velocity and acceleration data. The validated scope covers four concrete deliverables.
+\begin{itemize}[leftmargin=1.6em,itemsep=0.18em]
+    \item \textbf{Kinematic Intent Filtering:} Separates intentional Strokes from Rest, Preparation, Hold, and Retraction using rotation-free speeds and causal 100 to 500~ms memory windows.
+    \item \textbf{Configurable Error Prevention:} Lets clinicians or UI designers tune false-click tolerance live through the $\tau$ safety gate.
+    \item \textbf{Low-Latency CPU Execution:} Runs in 0.079~ms per frame on a standard CPU without needing a dedicated GPU.
+    \item \textbf{Interactive Prototype Verification:} Demonstrates touchless control on real MNI Colin~27 brain MRI data inside a standard browser.
+\end{itemize}
+
+This system does not yet qualify as a certified medical device. All quantitative scores come from the UCI 3D Kinect benchmark rather than live surgical rooms. The pipeline also reads pre-extracted skeletal velocities instead of raw depth streams directly from hospital cameras.
+
+\subsection{Future Research Directions}
+
+Five clear research paths follow directly from my findings.
+\begin{enumerate}[leftmargin=1.8em,itemsep=0.18em]
+    \item \textbf{Closing the Contiguous-Episode Gap:} Accuracy dropped from 92.00\% to 60.47\% on unseen 100-frame blocks. Future work should run leave-one-user-out validation across subjects. Testing lightweight sequence models, such as temporal convolutional networks or Hidden Markov post-filters, should improve cross-user stability.
+    \item \textbf{Adaptive User-Specific Safety Gates:} Clinicians do not all gesture at the same speed. Replacing a fixed $\tau = 0.55$ threshold with a short 30-second calibration step could tailor sensitivity while keeping false clicks under 1\%.
+    \item \textbf{Live Multi-Sensor Integration:} I plan to connect KineGuard directly to live trackers such as Azure Kinect and MediaPipe Hands. Cross-sensor tests will verify how well my rotation-free speed features handle different hardware noise profiles.
+    \item \textbf{Controlled Human-Factors Studies:} Offline FCR metrics must be paired with real human trials. Measuring NASA-TLX workload, task completion time, and error recovery with medical trainees will test true ergonomic value.
+    \item \textbf{Multimodal Clinical Confirmation:} Pairing mid-air gesture gating with subtle audio cues or optional voice checks can protect high-stakes actions further. That matters in both surgical suites and assistive mobility tools.
+\end{enumerate}
+
+\subsection{Concluding Remarks}
+
+Grounding machine learning in core HCI principles works. I combined Kendon's five-phase gesture model, human perceptual-motor reaction windows (100 to 500~ms), and confidence safety gating to build KineGuard. On the UCI 3D Kinect benchmark, accuracy rises from 56.10\% to 92.00\%. Accidental clicks fall from 16.17\% to 0.94\%, and CPU inference runs in 0.079~ms per frame. The web platform turns these gains into a working touchless MRI tool that is ready for live clinical testing.
+
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{0.15em}
+\setlength{\parskip}{0pt}
+\bibitem{jacob1990} R. J. K. Jacob, ``What you look at is what you get: Eye movement-based interaction techniques,'' in \textit{Proc. ACM CHI}, 1990, pp. 11--18.
+\bibitem{baudel1993} T. Baudel and M. Beaudouin-Lafon, ``Charade: Remote control of objects using free-hand gestures,'' \textit{Communications of the ACM}, vol. 36, no. 7, pp. 28--35, 1993.
+\bibitem{kendon2004} A. Kendon, \textit{Gesture: Visible Action as Utterance}. Cambridge University Press, 2004.
+\bibitem{card1983} S. K. Card, T. P. Moran, and A. Newell, \textit{The Psychology of Human-Computer Interaction}. Lawrence Erlbaum Associates, 1983.
+\bibitem{madeo2013} R. C. B. Madeo, C. A. M. Lima, and S. M. Peres, ``Gesture unit segmentation using support vector machines,'' in \textit{Proc. ACM SAC}, 2013, pp. 46--52.
+\bibitem{madeo2016} R. C. B. Madeo, S. M. Peres, and C. A. M. Lima, ``Gesture phase segmentation using support vector machines,'' \textit{Expert Systems with Applications}, vol. 56, pp. 100--115, 2016.
+\bibitem{ohara2014} K. O'Hara \textit{et al.}, ``Touchless interaction in surgery,'' \textit{Communications of the ACM}, vol. 57, no. 1, pp. 70--77, 2014.
+\bibitem{gallo2011} L. Gallo, A. P. Placitelli, and M. Ciampi, ``Controller-free exploration of medical image data: Experiencing the Kinect,'' in \textit{Proc. IEEE CBMS}, 2011, pp. 1--6.
+\bibitem{shotton2011} J. Shotton \textit{et al.}, ``Real-time human pose recognition in parts from single depth images,'' in \textit{Proc. IEEE CVPR}, 2011, pp. 1297--1304.
+\bibitem{holmes1998} C. J. Holmes, R. Hoge, L. Collins, R. Woods, A. W. Toga, and A. C. Evans, ``Enhancement of MR images using registration for signal averaging,'' \textit{Journal of Computer Assisted Tomography}, vol. 22, no. 2, pp. 324--333, 1998. Colin~27 scan \copyright{} McConnell Brain Imaging Centre, MNI, McGill University; file obtained from the FieldTrip toolbox (\url{https://github.com/fieldtrip/fieldtrip}).
+\bibitem{dipietro2008} L. Dipietro, A. M. Sabatini, and P. Dario, ``A survey of glove-based systems and their applications,'' \textit{IEEE Trans. SMC Part C}, vol. 38, no. 4, pp. 461--482, 2008.
+\end{thebibliography}
+
+
+\clearpage
+\section*{Appendix}
+
+\subsection*{Appendix A: Source Repositories and Download Links}
+
+I downloaded all datasets, benchmark references, and brain imaging files from public academic repositories. Every external source used in this study is listed below.
+
+\begin{itemize}[leftmargin=1.6em,itemsep=0.2em]
+    \item \textbf{UCI 3D Kinect Gesture Phase Segmentation Dataset (Primary Repository):} \url{https://archive.ics.uci.edu/dataset/302/gesture+phase+segmentation} (Permanent DOI: \url{https://doi.org/10.24432/C5Z32C}).
+    \item \textbf{OpenML Dataset Mirror (ID 4538):} I fetched the processed 32-feature benchmark programmatically via \texttt{fetch\_openml(data\_id=4538)} from \url{https://www.openml.org/d/4538}.
+    \item \textbf{Published Baseline Papers (Madeo et al.):} ACM SAC 2013 paper at \url{https://doi.org/10.1145/2480362.2480373}, and the extended 2016 journal article at \url{https://doi.org/10.1016/j.eswa.2016.02.021}.
+    \item \textbf{MNI Colin~27 Whole-Head T1 Brain MRI Volume:} I downloaded the NIfTI scan file (\texttt{single\_subj\_T1\_1mm.nii}) from the FieldTrip GitHub repository at \url{https://github.com/fieldtrip/fieldtrip/blob/master/template/anatomy/single_subj_T1_1mm.nii}.
+    \item \textbf{Original Colin~27 Brain Atlas Documentation:} McConnell Brain Imaging Centre (MNI, McGill University) at \url{https://nist.mni.mcgill.ca/colin-27-average-brain/}, and Holmes et al.\ (1998) at \url{https://doi.org/10.1097/00004728-199803000-00032}.
+\end{itemize}
+
+\subsection*{Appendix B: Complete Catalogue of All 207 Engineered Features}
+
+KineGuard constructs exactly 207 numerical features per 30~Hz frame. I list every feature below in exact model input order (1 to 207), grouped by stage. Fifteen core channels feed the temporal windows and causal differentials. These cover four 3D speed norms (\texttt{LH\_Norm}, \texttt{RH\_Norm}, \texttt{LW\_Norm}, \texttt{RW\_Norm}) and two hand acceleration norms (\texttt{LH\_AccNorm}, \texttt{RH\_AccNorm}). They also include kinetic energy (\texttt{KineticEnergy}), six wrist acceleration axes (\texttt{LW\_Acc\_X/Y/Z}, \texttt{RW\_Acc\_X/Y/Z}), and two hand scalar speeds (\texttt{LH\_Speed}, \texttt{RH\_Speed}).
+
+{\footnotesize
+\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{r l @{\hspace{1.4em}} r l}
+\toprule
+\textbf{\#} & \textbf{Feature Identifier} & \textbf{\#} & \textbf{Feature Identifier} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{\#} & \textbf{Feature Identifier} & \textbf{\#} & \textbf{Feature Identifier} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{4}{l}{\textbf{Raw 3D Kinect Telemetry} (32 features)} \\
+\midrule
+1 & \texttt{X1\_Left\_Hand\_Vel\_X} & 17 & \texttt{X17\_Right\_Hand\_Accel\_Y} \\
+2 & \texttt{X2\_Left\_Hand\_Vel\_Y} & 18 & \texttt{X18\_Right\_Hand\_Accel\_Z} \\
+3 & \texttt{X3\_Left\_Hand\_Vel\_Z} & 19 & \texttt{X19\_Left\_Wrist\_Accel\_X} \\
+4 & \texttt{X4\_Right\_Hand\_Vel\_X} & 20 & \texttt{X20\_Left\_Wrist\_Accel\_Y} \\
+5 & \texttt{X5\_Right\_Hand\_Vel\_Y} & 21 & \texttt{X21\_Left\_Wrist\_Accel\_Z} \\
+6 & \texttt{X6\_Right\_Hand\_Vel\_Z} & 22 & \texttt{X22\_Right\_Wrist\_Accel\_X} \\
+7 & \texttt{X7\_Left\_Wrist\_Vel\_X} & 23 & \texttt{X23\_Right\_Wrist\_Accel\_Y} \\
+8 & \texttt{X8\_Left\_Wrist\_Vel\_Y} & 24 & \texttt{X24\_Right\_Wrist\_Accel\_Z} \\
+9 & \texttt{X9\_Left\_Wrist\_Vel\_Z} & 25 & \texttt{X25\_Left\_Hand\_Scalar\_Speed} \\
+10 & \texttt{X10\_Right\_Wrist\_Vel\_X} & 26 & \texttt{X26\_Right\_Hand\_Scalar\_Speed} \\
+11 & \texttt{X11\_Right\_Wrist\_Vel\_Y} & 27 & \texttt{X27\_Left\_Wrist\_Scalar\_Speed} \\
+12 & \texttt{X12\_Right\_Wrist\_Vel\_Z} & 28 & \texttt{X28\_Right\_Wrist\_Scalar\_Speed} \\
+13 & \texttt{X13\_Left\_Hand\_Accel\_X} & 29 & \texttt{X29\_Left\_Hand\_Scalar\_Acceleration} \\
+14 & \texttt{X14\_Left\_Hand\_Accel\_Y} & 30 & \texttt{X30\_Right\_Hand\_Scalar\_Acceleration} \\
+15 & \texttt{X15\_Left\_Hand\_Accel\_Z} & 31 & \texttt{X31\_Left\_Wrist\_Scalar\_Acceleration} \\
+16 & \texttt{X16\_Right\_Hand\_Accel\_X} & 32 & \texttt{X32\_Right\_Wrist\_Scalar\_Acceleration} \\
+\midrule
+\multicolumn{4}{l}{\textbf{Spatial Bimanual Coupling} (10 features)} \\
+\midrule
+33 & \texttt{LH\_3D\_Speed\_Norm} & 38 & \texttt{RH\_3D\_Accel\_Norm} \\
+34 & \texttt{RH\_3D\_Speed\_Norm} & 39 & \texttt{Bimanual\_Kinetic\_Energy} \\
+35 & \texttt{LW\_3D\_Speed\_Norm} & 40 & \texttt{Hand\_Dominance\_Asymmetry\_Index} \\
+36 & \texttt{RW\_3D\_Speed\_Norm} & 41 & \texttt{Distal\_Proximal\_Ratio\_Left} \\
+37 & \texttt{LH\_3D\_Accel\_Norm} & 42 & \texttt{Distal\_Proximal\_Ratio\_Right} \\
+\midrule
+\multicolumn{4}{l}{\textbf{Micro-Temporal Window (100ms)} (45 features)} \\
+\midrule
+43 & \texttt{LH\_Norm\_RollMean\_w3} & 66 & \texttt{LW\_Acc\_Y\_RollStd\_w3} \\
+44 & \texttt{RH\_Norm\_RollMean\_w3} & 67 & \texttt{LW\_Acc\_Z\_RollStd\_w3} \\
+45 & \texttt{LW\_Norm\_RollMean\_w3} & 68 & \texttt{RW\_Acc\_X\_RollStd\_w3} \\
+46 & \texttt{RW\_Norm\_RollMean\_w3} & 69 & \texttt{RW\_Acc\_Y\_RollStd\_w3} \\
+47 & \texttt{LH\_AccNorm\_RollMean\_w3} & 70 & \texttt{RW\_Acc\_Z\_RollStd\_w3} \\
+48 & \texttt{RH\_AccNorm\_RollMean\_w3} & 71 & \texttt{LH\_Speed\_RollStd\_w3} \\
+49 & \texttt{KineticEnergy\_RollMean\_w3} & 72 & \texttt{RH\_Speed\_RollStd\_w3} \\
+50 & \texttt{LW\_Acc\_X\_RollMean\_w3} & 73 & \texttt{LH\_Norm\_RollPeakToPeak\_w3} \\
+51 & \texttt{LW\_Acc\_Y\_RollMean\_w3} & 74 & \texttt{RH\_Norm\_RollPeakToPeak\_w3} \\
+52 & \texttt{LW\_Acc\_Z\_RollMean\_w3} & 75 & \texttt{LW\_Norm\_RollPeakToPeak\_w3} \\
+53 & \texttt{RW\_Acc\_X\_RollMean\_w3} & 76 & \texttt{RW\_Norm\_RollPeakToPeak\_w3} \\
+54 & \texttt{RW\_Acc\_Y\_RollMean\_w3} & 77 & \texttt{LH\_AccNorm\_RollPeakToPeak\_w3} \\
+55 & \texttt{RW\_Acc\_Z\_RollMean\_w3} & 78 & \texttt{RH\_AccNorm\_RollPeakToPeak\_w3} \\
+56 & \texttt{LH\_Speed\_RollMean\_w3} & 79 & \texttt{KineticEnergy\_RollPeakToPeak\_w3} \\
+57 & \texttt{RH\_Speed\_RollMean\_w3} & 80 & \texttt{LW\_Acc\_X\_RollPeakToPeak\_w3} \\
+58 & \texttt{LH\_Norm\_RollStd\_w3} & 81 & \texttt{LW\_Acc\_Y\_RollPeakToPeak\_w3} \\
+59 & \texttt{RH\_Norm\_RollStd\_w3} & 82 & \texttt{LW\_Acc\_Z\_RollPeakToPeak\_w3} \\
+60 & \texttt{LW\_Norm\_RollStd\_w3} & 83 & \texttt{RW\_Acc\_X\_RollPeakToPeak\_w3} \\
+61 & \texttt{RW\_Norm\_RollStd\_w3} & 84 & \texttt{RW\_Acc\_Y\_RollPeakToPeak\_w3} \\
+62 & \texttt{LH\_AccNorm\_RollStd\_w3} & 85 & \texttt{RW\_Acc\_Z\_RollPeakToPeak\_w3} \\
+63 & \texttt{RH\_AccNorm\_RollStd\_w3} & 86 & \texttt{LH\_Speed\_RollPeakToPeak\_w3} \\
+64 & \texttt{KineticEnergy\_RollStd\_w3} & 87 & \texttt{RH\_Speed\_RollPeakToPeak\_w3} \\
+65 & \texttt{LW\_Acc\_X\_RollStd\_w3} & & \\
+\midrule
+\multicolumn{4}{l}{\textbf{Meso-Temporal Window (233ms)} (45 features)} \\
+\midrule
+88 & \texttt{LH\_Norm\_RollMean\_w7} & 111 & \texttt{LW\_Acc\_Y\_RollStd\_w7} \\
+89 & \texttt{RH\_Norm\_RollMean\_w7} & 112 & \texttt{LW\_Acc\_Z\_RollStd\_w7} \\
+90 & \texttt{LW\_Norm\_RollMean\_w7} & 113 & \texttt{RW\_Acc\_X\_RollStd\_w7} \\
+91 & \texttt{RW\_Norm\_RollMean\_w7} & 114 & \texttt{RW\_Acc\_Y\_RollStd\_w7} \\
+92 & \texttt{LH\_AccNorm\_RollMean\_w7} & 115 & \texttt{RW\_Acc\_Z\_RollStd\_w7} \\
+93 & \texttt{RH\_AccNorm\_RollMean\_w7} & 116 & \texttt{LH\_Speed\_RollStd\_w7} \\
+94 & \texttt{KineticEnergy\_RollMean\_w7} & 117 & \texttt{RH\_Speed\_RollStd\_w7} \\
+95 & \texttt{LW\_Acc\_X\_RollMean\_w7} & 118 & \texttt{LH\_Norm\_RollPeakToPeak\_w7} \\
+96 & \texttt{LW\_Acc\_Y\_RollMean\_w7} & 119 & \texttt{RH\_Norm\_RollPeakToPeak\_w7} \\
+97 & \texttt{LW\_Acc\_Z\_RollMean\_w7} & 120 & \texttt{LW\_Norm\_RollPeakToPeak\_w7} \\
+98 & \texttt{RW\_Acc\_X\_RollMean\_w7} & 121 & \texttt{RW\_Norm\_RollPeakToPeak\_w7} \\
+99 & \texttt{RW\_Acc\_Y\_RollMean\_w7} & 122 & \texttt{LH\_AccNorm\_RollPeakToPeak\_w7} \\
+100 & \texttt{RW\_Acc\_Z\_RollMean\_w7} & 123 & \texttt{RH\_AccNorm\_RollPeakToPeak\_w7} \\
+101 & \texttt{LH\_Speed\_RollMean\_w7} & 124 & \texttt{KineticEnergy\_RollPeakToPeak\_w7} \\
+102 & \texttt{RH\_Speed\_RollMean\_w7} & 125 & \texttt{LW\_Acc\_X\_RollPeakToPeak\_w7} \\
+103 & \texttt{LH\_Norm\_RollStd\_w7} & 126 & \texttt{LW\_Acc\_Y\_RollPeakToPeak\_w7} \\
+104 & \texttt{RH\_Norm\_RollStd\_w7} & 127 & \texttt{LW\_Acc\_Z\_RollPeakToPeak\_w7} \\
+105 & \texttt{LW\_Norm\_RollStd\_w7} & 128 & \texttt{RW\_Acc\_X\_RollPeakToPeak\_w7} \\
+106 & \texttt{RW\_Norm\_RollStd\_w7} & 129 & \texttt{RW\_Acc\_Y\_RollPeakToPeak\_w7} \\
+107 & \texttt{LH\_AccNorm\_RollStd\_w7} & 130 & \texttt{RW\_Acc\_Z\_RollPeakToPeak\_w7} \\
+108 & \texttt{RH\_AccNorm\_RollStd\_w7} & 131 & \texttt{LH\_Speed\_RollPeakToPeak\_w7} \\
+109 & \texttt{KineticEnergy\_RollStd\_w7} & 132 & \texttt{RH\_Speed\_RollPeakToPeak\_w7} \\
+110 & \texttt{LW\_Acc\_X\_RollStd\_w7} & & \\
+\midrule
+\multicolumn{4}{l}{\textbf{Macro-Temporal Window (500ms)} (45 features)} \\
+\midrule
+133 & \texttt{LH\_Norm\_RollMean\_w15} & 156 & \texttt{LW\_Acc\_Y\_RollStd\_w15} \\
+134 & \texttt{RH\_Norm\_RollMean\_w15} & 157 & \texttt{LW\_Acc\_Z\_RollStd\_w15} \\
+135 & \texttt{LW\_Norm\_RollMean\_w15} & 158 & \texttt{RW\_Acc\_X\_RollStd\_w15} \\
+136 & \texttt{RW\_Norm\_RollMean\_w15} & 159 & \texttt{RW\_Acc\_Y\_RollStd\_w15} \\
+137 & \texttt{LH\_AccNorm\_RollMean\_w15} & 160 & \texttt{RW\_Acc\_Z\_RollStd\_w15} \\
+138 & \texttt{RH\_AccNorm\_RollMean\_w15} & 161 & \texttt{LH\_Speed\_RollStd\_w15} \\
+139 & \texttt{KineticEnergy\_RollMean\_w15} & 162 & \texttt{RH\_Speed\_RollStd\_w15} \\
+140 & \texttt{LW\_Acc\_X\_RollMean\_w15} & 163 & \texttt{LH\_Norm\_RollPeakToPeak\_w15} \\
+141 & \texttt{LW\_Acc\_Y\_RollMean\_w15} & 164 & \texttt{RH\_Norm\_RollPeakToPeak\_w15} \\
+142 & \texttt{LW\_Acc\_Z\_RollMean\_w15} & 165 & \texttt{LW\_Norm\_RollPeakToPeak\_w15} \\
+143 & \texttt{RW\_Acc\_X\_RollMean\_w15} & 166 & \texttt{RW\_Norm\_RollPeakToPeak\_w15} \\
+144 & \texttt{RW\_Acc\_Y\_RollMean\_w15} & 167 & \texttt{LH\_AccNorm\_RollPeakToPeak\_w15} \\
+145 & \texttt{RW\_Acc\_Z\_RollMean\_w15} & 168 & \texttt{RH\_AccNorm\_RollPeakToPeak\_w15} \\
+146 & \texttt{LH\_Speed\_RollMean\_w15} & 169 & \texttt{KineticEnergy\_RollPeakToPeak\_w15} \\
+147 & \texttt{RH\_Speed\_RollMean\_w15} & 170 & \texttt{LW\_Acc\_X\_RollPeakToPeak\_w15} \\
+148 & \texttt{LH\_Norm\_RollStd\_w15} & 171 & \texttt{LW\_Acc\_Y\_RollPeakToPeak\_w15} \\
+149 & \texttt{RH\_Norm\_RollStd\_w15} & 172 & \texttt{LW\_Acc\_Z\_RollPeakToPeak\_w15} \\
+150 & \texttt{LW\_Norm\_RollStd\_w15} & 173 & \texttt{RW\_Acc\_X\_RollPeakToPeak\_w15} \\
+151 & \texttt{RW\_Norm\_RollStd\_w15} & 174 & \texttt{RW\_Acc\_Y\_RollPeakToPeak\_w15} \\
+152 & \texttt{LH\_AccNorm\_RollStd\_w15} & 175 & \texttt{RW\_Acc\_Z\_RollPeakToPeak\_w15} \\
+153 & \texttt{RH\_AccNorm\_RollStd\_w15} & 176 & \texttt{LH\_Speed\_RollPeakToPeak\_w15} \\
+154 & \texttt{KineticEnergy\_RollStd\_w15} & 177 & \texttt{RH\_Speed\_RollPeakToPeak\_w15} \\
+155 & \texttt{LW\_Acc\_X\_RollStd\_w15} & & \\
+\midrule
+\multicolumn{4}{l}{\textbf{Causal Kinematic Jerk Differentials} (30 features)} \\
+\midrule
+178 & \texttt{LH\_Norm\_CausalDiff\_1f} & 193 & \texttt{LH\_Norm\_CausalDiff\_3f} \\
+179 & \texttt{RH\_Norm\_CausalDiff\_1f} & 194 & \texttt{RH\_Norm\_CausalDiff\_3f} \\
+180 & \texttt{LW\_Norm\_CausalDiff\_1f} & 195 & \texttt{LW\_Norm\_CausalDiff\_3f} \\
+181 & \texttt{RW\_Norm\_CausalDiff\_1f} & 196 & \texttt{RW\_Norm\_CausalDiff\_3f} \\
+182 & \texttt{LH\_AccNorm\_CausalDiff\_1f} & 197 & \texttt{LH\_AccNorm\_CausalDiff\_3f} \\
+183 & \texttt{RH\_AccNorm\_CausalDiff\_1f} & 198 & \texttt{RH\_AccNorm\_CausalDiff\_3f} \\
+184 & \texttt{KineticEnergy\_CausalDiff\_1f} & 199 & \texttt{KineticEnergy\_CausalDiff\_3f} \\
+185 & \texttt{LW\_Acc\_X\_CausalDiff\_1f} & 200 & \texttt{LW\_Acc\_X\_CausalDiff\_3f} \\
+186 & \texttt{LW\_Acc\_Y\_CausalDiff\_1f} & 201 & \texttt{LW\_Acc\_Y\_CausalDiff\_3f} \\
+187 & \texttt{LW\_Acc\_Z\_CausalDiff\_1f} & 202 & \texttt{LW\_Acc\_Z\_CausalDiff\_3f} \\
+188 & \texttt{RW\_Acc\_X\_CausalDiff\_1f} & 203 & \texttt{RW\_Acc\_X\_CausalDiff\_3f} \\
+189 & \texttt{RW\_Acc\_Y\_CausalDiff\_1f} & 204 & \texttt{RW\_Acc\_Y\_CausalDiff\_3f} \\
+190 & \texttt{RW\_Acc\_Z\_CausalDiff\_1f} & 205 & \texttt{RW\_Acc\_Z\_CausalDiff\_3f} \\
+191 & \texttt{LH\_Speed\_CausalDiff\_1f} & 206 & \texttt{LH\_Speed\_CausalDiff\_3f} \\
+192 & \texttt{RH\_Speed\_CausalDiff\_1f} & 207 & \texttt{RH\_Speed\_CausalDiff\_3f} \\
+\end{longtable}
+}
+
+\end{document}
